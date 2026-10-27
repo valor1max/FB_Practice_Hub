@@ -1,0 +1,243 @@
+/* ============================================================================
+   PracticeOps Console — design tokens & base styles
+   ----------------------------------------------------------------------------
+   The whole visual system is ~10 custom properties. Signal colors (amber/red/
+   green) are reserved for STATUS MEANING only — never decoration — so when
+   the lead sees red, it is always an operational fact.
+   ========================================================================== */
+:root {
+  --paper:   #F6F7F5;   /* cool paper gray — the room the console lives in   */
+  --surface: #FFFFFF;   /* raised surfaces: the queue, tables                 */
+  --ink:     #1C2733;   /* slate-navy text — softer than black, still crisp  */
+  --muted:   #5B6B7A;   /* secondary text                                     */
+  --line:    #D8DDE0;   /* hairlines and separations                          */
+  --act:     #24527A;   /* interactive: links, focus, current nav             */
+  --amber:   #B97C10;   /* status: expiring / waiting                         */
+  --red:     #A8402F;   /* status: expired / SPOF / coverage gap              */
+  --green:   #2E6B4F;   /* status: clear                                      */
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  /* Public Sans is loaded in layout.tsx via next/font and exposed as a
+     variable; the fallback stack keeps dev usable before fonts resolve. */
+  font-family: var(--font-public-sans), "Public Sans", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+a { color: var(--act); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Keyboard focus is part of the quality floor, not an afterthought. */
+:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+
+/* ---- shell: header nav, content below ------------------------------
+   The wordmark sits left, the module links right. Flex with
+   justify-content: space-between states that intent directly — clearer
+   than an auto margin, and it survives adding a third element badly
+   (which is a feature: it fails visibly rather than silently). */
+.wrap { min-height: 100vh; }
+
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 40px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.nav .wordmark {
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--ink);
+}
+.nav .wordmark:hover { text-decoration: none; color: var(--act); }
+
+/* The inner <nav> rendered by Nav.tsx. Scrolls horizontally on narrow
+   screens rather than wrapping into a second row that shifts the page. */
+.nav nav {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+}
+.nav nav a,
+.nav nav .soon {
+  color: var(--muted);
+  padding: 6px 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.nav nav a:hover { color: var(--ink); background: var(--paper); text-decoration: none; }
+/* The current page: darker, heavier, and on a tinted chip. Three cues, so
+   it survives both grayscale and a quick glance. */
+.nav nav a.current {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--paper);
+}
+.nav nav .soon { opacity: .5; cursor: default; }
+
+.main { padding: 32px 40px; max-width: 980px; }
+
+/* ---- attention queue (the one bold element) ------------------------- */
+.queue { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.queue-item {
+  display: grid; grid-template-columns: 4px 1fr; gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.queue-item:last-child { border-bottom: none; }
+/* The severity bar is the item's entire color story — one device, used hard. */
+.queue-item .bar { border-radius: 2px; }
+.queue-item.red   .bar { background: var(--red); }
+.queue-item.amber .bar { background: var(--amber); }
+.queue-item h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+.queue-item p  { margin: 0; color: var(--muted); font-size: 14px; }
+.queue-empty { padding: 28px 16px; color: var(--green); font-weight: 600; }
+
+/* ---- quiet supporting pieces ---------------------------------------- */
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+.date { color: var(--muted); margin: 2px 0 28px; }
+h2 { font-size: 16px; font-weight: 700; margin: 36px 0 10px; }
+
+.counts { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 16px; }
+.counts div { font-size: 14px; color: var(--muted); }
+.counts b {
+  color: var(--ink); font-size: 15px;
+  font-variant-numeric: tabular-nums;  /* numerals align in columns */
+}
+
+table { width: 100%; border-collapse: collapse; background: var(--surface);
+        border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted);
+     padding: 10px 14px; border-bottom: 1px solid var(--line); }
+td { padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+tr:last-child td { border-bottom: none; }
+
+.error-note { background: var(--surface); border: 1px solid var(--red);
+              border-radius: 6px; padding: 14px 16px; color: var(--red); }
+
+@media (max-width: 720px) {
+  /* The header is already horizontal; on narrow screens just tighten the
+     padding and let the nav scroll sideways within itself. */
+  .nav { padding: 12px 16px; gap: 12px; }
+  .nav .wordmark { font-size: 15px; }
+  .main { padding: 20px 16px; }
+}
+}
+
+/* ---- forms (People module onward) -----------------------------------
+   Added with the People page. Same discipline as the rest: signal colors
+   only carry status meaning, and the one interactive color is --act. */
+.btn {
+  font: inherit;                      /* buttons don't inherit font by default */
+  background: var(--act);
+  color: #fff;
+  border: 1px solid var(--act);
+  border-radius: 5px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.btn:hover { background: #1D4265; }
+.btn:disabled { opacity: .6; cursor: progress; }   /* cursor says "working" */
+.btn.quiet {
+  background: transparent;
+  color: var(--muted);
+  border-color: var(--line);
+}
+.btn.quiet:hover { background: var(--paper); color: var(--ink); }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 18px 20px;
+  margin-bottom: 8px;
+  max-width: 460px;                   /* short forms read faster narrow */
+}
+.field { margin-bottom: 12px; }
+.field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.field input, .field select {
+  font: inherit;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.field input:focus, .field select:focus {
+  background: var(--surface);
+  border-color: var(--act);
+}
+.field-error {
+  color: var(--red);
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.actions { display: flex; gap: 8px; }
+
+/* ---- module pages (Capacity .. Pipeline) ----------------------------
+   Added with the six module pages. Still the same discipline: signal
+   colors carry status meaning only, and the word always says what the
+   color says. */
+
+/* Status words. Small, quiet, and always legible without the color. */
+.tag {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 3px;
+  white-space: nowrap;             /* "1 of 2" must never wrap mid-phrase */
+}
+.tag.red     { color: var(--red);   background: #F6E7E4; }
+.tag.amber   { color: var(--amber); background: #F8EFDD; }
+.tag.green   { color: var(--green); background: #E3EFE8; }
+.tag.neutral { color: var(--muted); background: var(--paper); }
+
+/* Secondary text inside table cells (asked-by, not-scored, and friends). */
+.muted { color: var(--muted); }
+
+/* Explanatory line under a table — states a rule or a definition, so it
+   sits close to what it explains rather than in a tooltip nobody opens. */
+.note {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 8px 0 0;
+  max-width: 68ch;                 /* keep explanatory prose readable */
+}
+
+/* Horizontal scroll container for wide tables (the competency matrix grows
+   a column per skill, the pipeline table is naturally wide).
+   WHY THIS MATTERS: without it, one wide table forces the entire page to
+   scroll sideways and every other section's layout goes with it. */
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll-x table { min-width: 640px; }
+
+/* Numeric columns read better right-aligned with aligned digits, but only
+   apply this where the content really is numeric. */
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- practice switcher (header, right of the nav) -------------------- */
+.switcher { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
+.switcher select {
+  font: inherit; font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); color: var(--ink);
+}
+.switcher select:disabled { opacity: .6; }

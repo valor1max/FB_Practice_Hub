@@ -1,0 +1,61 @@
+# ============================================================================
+# PracticeOps API — dependency manifest
+# ============================================================================
+# LEARNING NOTES on each dependency choice (Rust learners: read these):
+#
+# axum        — the web framework. Built by the tokio team on top of hyper and
+#               tower. Chosen over actix-web for its simpler mental model:
+#               handlers are plain async functions, extractors are just types.
+# tokio       — the async runtime. Rust ships async *syntax* but no runtime;
+#               tokio provides the event loop, timers, and task scheduler.
+# sqlx        — async, pure-Rust SQL toolkit. We deliberately use its RUNTIME
+#               query API (sqlx::query) instead of the compile-time-checked
+#               query! macros for the scaffold, so the project compiles
+#               without a live database. Once your dev DB is always up,
+#               switching hot paths to query! adds compile-time SQL checking
+#               — a great "phase 2" upgrade to do yourself.
+# serde       — (de)serialization. #[derive(Serialize, Deserialize)] turns
+#               structs into JSON and back; the whole API surface rides on it.
+# uuid/chrono — UUID and date/time types, with serde + sqlx integration
+#               enabled via feature flags so they flow DB -> Rust -> JSON.
+# tower-http  — middleware for axum: request tracing and CORS.
+# tracing     — structured logging. println! debugging doesn't survive
+#               production; tracing spans do.
+# thiserror   — derive macro for clean library-style error enums (error.rs).
+# anyhow      — ergonomic error handling for application startup code, where
+#               "any error, with context" beats a bespoke enum.
+# ============================================================================
+
+[package]
+name = "practiceops-api"
+version = "0.1.0"
+edition = "2021"
+# rust-version pinned loosely; anything modern works. Ubuntu 24.04's 1.75+ is fine.
+
+[dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+sqlx = { version = "0.7", default-features = false, features = [
+    "runtime-tokio-rustls",  # async runtime + TLS for the Postgres connection
+    "postgres",
+    "uuid",                  # map Postgres uuid <-> uuid::Uuid
+    "chrono",                # map timestamptz/date <-> chrono types
+    "migrate",               # embedded migrations: sqlx::migrate!()
+    "macros",                # FromRow derive + migrate!/query! macros
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+tower-http = { version = "0.5", features = ["trace", "cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+anyhow = "1"
+
+[profile.release]
+# LEARNING NOTE: these two lines shrink the release binary meaningfully for
+# container images — link-time optimization and a single codegen unit trade
+# compile time for a smaller, faster binary. Fine trade for CI builds.
+lto = true
+codegen-units = 1

@@ -1,0 +1,36 @@
+# ============================================================================
+# Local development stack — this is why NO hardware is needed to start coding.
+# `docker compose up -d` on the MacBook gives you the same Postgres 16 the
+# cluster will run (CloudNativePG also deploys Postgres 16), plus Keycloak
+# when you're ready to swap DEV_AUTH for real OIDC.
+# ============================================================================
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: practiceops
+      POSTGRES_PASSWORD: devpassword          # dev only; cluster uses SealedSecrets
+      POSTGRES_DB: practiceops
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data       # survives `docker compose down`
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U practiceops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional until you wire real auth — start it with:  docker compose --profile auth up -d
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    profiles: ["auth"]
+    command: start-dev                        # dev mode: http, embedded db
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin          # dev only
+    ports:
+      - "8081:8080"
+
+volumes:
+  pgdata:

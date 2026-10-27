@@ -1,0 +1,134 @@
+# ============================================================================
+# Kubernetes manifests for the API — the deploy-day artifact. Commit these to
+# the cluster-config repo and Argo CD does the rest. Nothing here needs to
+# exist while you develop on the MacBook; it waits for hardware.
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: practiceops-api
+  namespace: practiceops
+spec:
+  replicas: 2                     # stateless binary => scaling is this number.
+  # Rolling update that never drops to zero: bring one new pod up before an
+  # old one goes down. With readiness probes this means zero failed requests
+  # during a deploy — a tested property, not an assumption (see the book, VI).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: practiceops-api }
+  template:
+    metadata:
+      labels: { app: practiceops-api }
+    spec:
+      # FAILOVER: never put both API replicas on the same node, so one Pi
+      # dying leaves the other replica serving. `required` is deliberate —
+      # with 3+ nodes it always schedules; if you ever shrink to 2 nodes and
+      # one is down, the second replica waits (Pending) rather than co-locate.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: { matchLabels: { app: practiceops-api } }
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: api
+          image: git.lab.internal/practice/practiceops-api:0.1.0
+          ports: [{ containerPort: 8080 }]
+          env:
+            - name: PORT
+              value: "8080"
+            - name: DEV_AUTH
+              value: "false"      # fail closed off-laptop, always.
+            - name: OIDC_ISSUER
+              value: "https://auth.lab.internal/realms/practice"
+            # The API now connects as the LEAST-PRIVILEGE role practiceops_api
+            # (migration 0007). CloudNativePG writes the `uri` key into the
+            # app secret named in postgres-cluster.yaml; the -rw service name
+            # always points at the current primary, so failover needs no
+            # config change here.
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: practiceops-db-app, key: uri }
+            # Migrations are applied by the Job below, as the OWNER role, before
+            # a rollout — not by every pod at startup. Two pods racing to
+            # migrate is safe (sqlx locks) but pointless, and a least-privilege
+            # login must not own schema changes.
+            - name: SKIP_MIGRATIONS
+              value: "true"
+          # Liveness vs readiness — see routes/health.rs for why they differ.
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: 8080 }
+            initialDelaySeconds: 5
+          readinessProbe:
+            httpGet: { path: /api/health/ready, port: 8080 }
+            initialDelaySeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }   # Rust services are tiny —
+            limits:   { cpu: "1",  memory: 256Mi }  # a Pi runs many of these.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: practiceops-api
+  namespace: practiceops
+spec:
+  selector: { app: practiceops-api }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: practiceops
+  namespace: practiceops
+  annotations:
+    cert-manager.io/cluster-issuer: lab-issuer   # TLS handled by cert-manager
+spec:
+  rules:
+    - host: ops.lab.internal
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: practiceops-api, port: { number: 80 } } }
+  tls:
+    - hosts: [ops.lab.internal]
+      secretName: practiceops-tls
+
+---
+# Runs the embedded migrations once per rollout, as the database OWNER, before
+# the Deployment is updated. Argo CD applies this as a PreSync hook so the
+# order is enforced by the deploy, not by memory. On the laptop the API still
+# migrates itself at startup (SKIP_MIGRATIONS unset) — same binary, two modes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: practiceops-migrate
+  namespace: practiceops
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: git.lab.internal/practice/practiceops-api:0.1.0
+          args: ["--migrate-only"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: practiceops-db-owner, key: uri }
+---
+# Keep at least one API pod up during node drains (monthly patching).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: practiceops-api-pdb
+  namespace: practiceops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: practiceops-api }

@@ -1,0 +1,24 @@
+# deploy/k8s/lab-ca.yaml — a private CA for *.lab.internal (no public CA will
+# issue for a reserved name). Self-signed bootstrap issuer -> root CA cert ->
+# CA ClusterIssuer that every Ingress can use via one annotation.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: selfsigned }
+spec: { selfSigned: {} }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: lab-root-ca, namespace: cert-manager }   # ClusterIssuers read secrets from cert-manager's namespace
+spec:
+  isCA: true
+  commonName: lab.internal root CA
+  secretName: lab-root-ca
+  duration: 87600h                 # 10 years: the root; leaf certs renew on their own
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: selfsigned, kind: ClusterIssuer }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: { name: lab-issuer }   # the name practiceops-api.yaml's Ingress annotation uses
+spec:
+  ca: { secretName: lab-root-ca }

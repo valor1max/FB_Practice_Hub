@@ -1,0 +1,171 @@
+# ============================================================================
+# postgres-cluster.yaml — CloudNativePG: primary + replica with auto-failover
+# ============================================================================
+# This replaces the Patroni + HAProxy + MaxScale design discussed earlier. The
+# operator does the same job (streaming replication, health checks, automatic
+# promotion, a stable service name) with nothing hand-built.
+#
+# WHAT YOU GET:
+#   practiceops-db-rw   -> always the current PRIMARY (the API writes here)
+#   practiceops-db-ro   -> the replica(s), for reports/reads if you ever split
+#   If the primary's node dies, the operator promotes the replica within
+#   seconds and repoints -rw. Pods reconnect; the API's readiness probe dips
+#   and recovers. No DNS change, no manual step.
+#
+# COST: free. Two small Postgres pods on two different Pis (anti-affinity is
+# enforced by the operator), 1 CPU and 1 GiB each is plenty at practice scale.
+#
+# PREREQUISITES (both free):
+#   kubectl apply --server-side -f \
+#     https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.26/releases/cnpg-1.26.0.yaml
+#   A Longhorn StorageClass (default after the Longhorn Helm install).
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: practiceops-db-app
+  namespace: practiceops
+type: kubernetes.io/basic-auth
+# SealedSecret this before committing — see deploy/README. The operator
+# creates the LOGIN role `practiceops_api` from these values; migration 0007
+# grants it membership of practiceops_app, so the API runs least-privilege.
+stringData:
+  username: practiceops_api
+  password: CHANGE-ME-then-seal
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup-creds
+  namespace: practiceops
+# Credentials for the OFFSITE copy (see backup section). For Backblaze B2 use
+# an application key; for MinIO-on-cluster use its access key. Seal this too.
+stringData:
+  ACCESS_KEY_ID: CHANGE-ME
+  ACCESS_SECRET_KEY: CHANGE-ME
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: practiceops-db
+  namespace: practiceops
+spec:
+  instances: 2                     # 1 primary + 1 streaming replica
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.9
+
+  primaryUpdateStrategy: unsupervised   # minor upgrades roll automatically
+
+  # ---- Failover tuning ----------------------------------------------------
+  # Default is async replication: a crash can lose the last few seconds of
+  # writes. For a practice-ops console that's acceptable and keeps writes
+  # fast on Pi NVMe. If you ever need zero loss, set
+  #   minSyncReplicas: 1 / maxSyncReplicas: 1
+  # knowing that writes then BLOCK while the replica is down (the tradeoff
+  # discussed earlier). Leave async until a real requirement says otherwise.
+  failoverDelay: 0                 # promote immediately on primary loss
+  switchoverDelay: 60              # planned switchovers drain cleanly
+
+  # ---- The database and its roles ----------------------------------------
+  bootstrap:
+    initdb:
+      database: practiceops
+      owner: practiceops           # migrations run as the owner at startup
+      secret:
+        name: practiceops-db-owner # created by the operator if absent
+  managed:
+    roles:
+      # The API's least-privilege LOGIN role. Migration 0007 does the GRANTs
+      # (membership of practiceops_app and practiceops_clearance_reader).
+      - name: practiceops_api
+        ensure: present
+        login: true
+        passwordSecret:
+          name: practiceops-db-app
+
+  # ---- Placement: spread across Pis, never on the same node ----------------
+  # The operator ALREADY applies pod anti-affinity by default (enabled: true
+  # below is explicit for readers). `requiredDuringScheduling` makes it hard:
+  # with two instances and three Pis, a node loss still leaves the other
+  # instance running elsewhere.
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+    nodeSelector:
+      kubernetes.io/arch: arm64    # keep the DB on the always-on Pis; the x86
+                                   # box is for heavy jobs and may be powered down
+
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits:   { cpu: "1",  memory: 1Gi }
+
+  storage:
+    size: 20Gi
+    storageClass: longhorn
+  walStorage:                      # WAL on its own volume: steadier latency
+    size: 5Gi
+    storageClass: longhorn
+
+  postgresql:
+    parameters:
+      max_connections: "100"       # the API pool is 10 per replica; plenty
+      shared_buffers: "128MB"      # Pi-sized; raise on the x86 box if moved
+      log_min_duration_statement: "500"   # log slow queries (ms) — free profiling
+
+  # ---- Backups: continuous WAL archive + nightly base backup ---------------
+  # Replication is NOT a backup (a bad DELETE replicates instantly). This
+  # ships every WAL segment plus a nightly full copy to object storage, which
+  # gives point-in-time recovery to any second in the retention window.
+  #
+  # CHEAPEST OFFSITE TARGETS (pick one; all speak S3):
+  #   Backblaze B2  — first 10 GB free, then about $6/TB/month; a practice DB
+  #                   of a few GB with 14-day retention stays inside the free
+  #                   tier. endpointURL: https://s3.<region>.backblazeb2.com
+  #   Cloudflare R2 — 10 GB/month free, no egress fees.
+  #   MinIO on-cluster — free, but NOT offsite: fine as the first tier, with
+  #                   a weekly rsync of its bucket to an external drive.
+  # Pricing changes; check current rates before relying on a free tier.
+  backup:
+    retentionPolicy: "14d"
+    barmanObjectStore:
+      destinationPath: "s3://practiceops-backups/db/"
+      endpointURL: "https://s3.us-west-004.backblazeb2.com"   # change region/provider
+      s3Credentials:
+        accessKeyId:
+          name: backup-creds
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: backup-creds
+          key: ACCESS_SECRET_KEY
+      wal:
+        compression: gzip          # WAL is very compressible; cuts storage ~5x
+      data:
+        compression: gzip
+        jobs: 1                    # one backup job: gentle on a Pi
+---
+# Nightly base backup at 02:10 (just after the cert-expiry CronJob).
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: practiceops-db-nightly
+  namespace: practiceops
+spec:
+  schedule: "0 10 2 * * *"         # CNPG uses 6-field cron (seconds first)
+  backupOwnerReference: self
+  cluster:
+    name: practiceops-db
+  immediate: true                  # take one right away so you can restore-test today
+---
+# A PodDisruptionBudget stops a `kubectl drain` (monthly OS patching) from
+# taking both Postgres pods down at once. The operator also creates one for
+# the primary; this covers the replica so a drain waits for it to move.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: practiceops-db-pdb
+  namespace: practiceops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      cnpg.io/cluster: practiceops-db

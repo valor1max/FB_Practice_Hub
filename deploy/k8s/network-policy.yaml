@@ -1,0 +1,54 @@
+# deploy/k8s/network-policy.yaml — default deny inside the practiceops namespace,
+# then one policy per allowed flow. K3s enforces NetworkPolicy out of the box.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress, namespace: practiceops }
+spec:
+  podSelector: {}               # every pod in the namespace...
+  policyTypes: [Ingress]        # ...accepts nothing unless a policy below allows it
+---
+# Traefik (the ingress) may reach the API and the console
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ingress-controller, namespace: practiceops }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [practiceops-api, practiceops-web] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: traefik } }
+      ports: [{ port: 8080 }, { port: 3000 }]
+---
+# The console's server components call the API
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-web-to-api, namespace: practiceops }
+spec:
+  podSelector: { matchLabels: { app: practiceops-api } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: practiceops-web } } }]
+      ports: [{ port: 8080 }]
+---
+# Postgres: the API, the migration Job, its own replicas, and the CNPG operator.
+# Forget the operator and failover breaks silently: it must reach 8000 and 5432.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-to-postgres, namespace: practiceops }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: practiceops-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: practiceops-api } }
+        - podSelector: { matchLabels: { job-name: practiceops-migrate } }
+      ports: [{ port: 5432 }]
+    - from:                                    # instances replicate to each other (all ports)
+        - podSelector: { matchLabels: { cnpg.io/cluster: practiceops-db } }
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: cloudnative-pg } }
+      ports: [{ port: 8000 }, { port: 5432 }]
