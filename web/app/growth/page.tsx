@@ -7,7 +7,9 @@
 // the side, skills across the top. Turning one into the other in the client
 // is a skill worth having — it comes up constantly with tabular data.
 
-import { fetchMatrix, fetchSpof, fetchSuggestions, fetchCheckIns, type MatrixCell } from "@/lib/api";
+import { fetchMatrix, fetchSpof, fetchSuggestions, fetchCheckIns, fetchPeople, fetchSkills, type MatrixCell } from "@/lib/api";
+import QuickForm from "../QuickForm";
+import { setCompetency, logCheckIn } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -50,12 +52,19 @@ function pivot(cells: MatrixCell[]) {
 
 export default async function GrowthPage() {
   try {
-    const [cells, spof, suggestions, checkIns] = await Promise.all([
+    const [cells, spof, suggestions, checkIns, roster, allSkills] = await Promise.all([
       fetchMatrix(),
       fetchSpof(),
       fetchSuggestions(),
       fetchCheckIns(),
+      fetchPeople(),
+      fetchSkills(),
     ]);
+    // `people`/`skills` are already the pivot's names below, so the form
+    // lists get their own: every active person and every skill, not just
+    // those already in the matrix.
+    const personOptions = roster.map((p) => ({ value: p.id, label: p.full_name }));
+    const skillOptions = allSkills.map((s) => ({ value: s.id, label: s.domain ? `${s.name} (${s.domain})` : s.name }));
     const { people, skills, levels } = pivot(cells);
 
     return (
@@ -63,6 +72,38 @@ export default async function GrowthPage() {
         <PageHead
           title="Growth"
           blurb="Where the practice is strong, where it's one person deep, and what each person should learn next."
+        />
+
+        <QuickForm
+          trigger="Set a competency level"
+          submitLabel="Save level"
+          intro="Assess it with the person. Every change is kept in history, which feeds half-year growth."
+          action={setCompetency}
+          fields={[
+            { name: "person_id", label: "Person", type: "select", required: true, options: personOptions },
+            { name: "skill_id", label: "Skill", type: "select", required: true, options: skillOptions },
+            {
+              name: "level", label: "Level", type: "select", required: true, defaultValue: "2",
+              options: [
+                { value: "0", label: "0 — none" }, { value: "1", label: "1 — learning" },
+                { value: "2", label: "2 — working" }, { value: "3", label: "3 — strong" },
+                { value: "4", label: "4 — expert" },
+              ],
+            },
+          ]}
+        />
+        <QuickForm
+          trigger="Log a check-in"
+          submitLabel="Save check-in"
+          intro="Keep notes free of client data."
+          action={logCheckIn}
+          fields={[
+            { name: "person_id", label: "Person", type: "select", required: true, options: personOptions },
+            { name: "mentor_id", label: "Mentor", type: "select", required: true, options: personOptions },
+            { name: "held_on", label: "Held on", type: "date", hint: "Blank = today." },
+            { name: "next_due", label: "Next due", type: "date" },
+            { name: "goals", label: "Goals agreed", type: "textarea" },
+          ]}
         />
 
         <h2>Single points of failure</h2>

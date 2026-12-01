@@ -14,7 +14,9 @@
 //  3. The visibility review has its own section with equal weight, because
 //     "who isn't here" is the question the ledger exists to answer.
 
-import { fetchLedger, fetchScores, fetchAbsent, fetchFlags } from "@/lib/api";
+import { fetchLedger, fetchScores, fetchAbsent, fetchFlags, fetchPeople } from "@/lib/api";
+import QuickForm from "../QuickForm";
+import { addLedgerEntry, openComplianceFlag } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -31,18 +33,48 @@ function label(category: string): string {
 
 export default async function RecognitionPage() {
   try {
-    const [ledger, scores, absent, flags] = await Promise.all([
+    const [ledger, scores, absent, flags, people] = await Promise.all([
       fetchLedger(),
       fetchScores(),
       fetchAbsent(),
       fetchFlags(),
+      fetchPeople(),
     ]);
+    const personOptions = people.map((p) => ({ value: p.id, label: p.full_name }));
 
     return (
       <>
         <PageHead
           title="Recognition"
           blurb="What the practice has noticed, what it adds up to, and who hasn't been seen this quarter."
+        />
+
+        {/* The ledger is append-only: there is no edit or delete, so the
+            form says so up front. Entries land in the selected practice. */}
+        <QuickForm
+          trigger="Add a ledger entry"
+          submitLabel="Add to ledger"
+          intro="Entries are permanent (the ledger is append-only) and belong to the practice selected in the header."
+          action={addLedgerEntry}
+          fields={[
+            { name: "person_id", label: "Who", type: "select", required: true, options: personOptions },
+            { name: "category", label: "For", type: "select", required: true, options: [{ value: "peer_kudos", label: "Peer kudos" }, { value: "referral", label: "Referral" }, { value: "team_support", label: "Team support" }, { value: "kb_contribution", label: "Kb contribution" }, { value: "community_contribution", label: "Community contribution" }, { value: "customer_recognition", label: "Customer recognition" }, { value: "competency_delta", label: "Competency delta" }, { value: "help_channel_answer", label: "Help channel answer" }, { value: "streak", label: "Streak" }] },
+            { name: "occurred_on", label: "When", type: "date", hint: "Blank = today." },
+            { name: "given_by", label: "Recognized by", type: "select", options: personOptions },
+            { name: "evidence_url", label: "Evidence link", type: "url", placeholder: "https://" },
+            { name: "notes", label: "Notes", type: "textarea" },
+          ]}
+        />
+        <QuickForm
+          trigger="Open a compliance issue"
+          submitLabel="Open issue"
+          intro="An open issue holds the person's payout in every practice until it's resolved."
+          action={openComplianceFlag}
+          fields={[
+            { name: "person_id", label: "Person", type: "select", required: true, options: personOptions },
+            { name: "issue", label: "Issue", required: true, placeholder: "Timesheet not submitted" },
+            { name: "notes", label: "Notes", type: "textarea" },
+          ]}
         />
 
         {/* Compliance first: it gates everything below it, so it reads first. */}

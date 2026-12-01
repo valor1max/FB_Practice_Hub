@@ -12,6 +12,7 @@
 import type { Metadata } from "next";
 import { Public_Sans } from "next/font/google";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import Nav from "./Nav";
 import PracticeSwitcher from "./PracticeSwitcher";
 import { fetchPractices, PRACTICE_COOKIE, type Practice } from "@/lib/api";
@@ -48,9 +49,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {/* The wordmark is the standard "home" affordance. A plain <a>
                 would work, but Link keeps it a client-side transition like
                 every other nav item. */}
-            <a href="/" className="wordmark">
+            <Link href="/" className="wordmark">
               Footbridge Tech Practice Ops
-            </a>
+            </Link>
             <Nav />
             <PracticeSwitcher practices={practices} current={current} />
           </header>

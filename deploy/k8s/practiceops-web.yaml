@@ -1,0 +1,79 @@
+# ============================================================================
+# practiceops-web.yaml — the console: Deployment, Service, PDB
+# ============================================================================
+# The Ingress in practiceops-api.yaml sends everything except /api here.
+# The console's server components call the API over the cluster network
+# (API_URL below), never through the Ingress.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: practiceops-web
+  namespace: practiceops
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: practiceops-web }
+  template:
+    metadata:
+      labels: { app: practiceops-web }   # network-policy.yaml allows this label to reach the API
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: arm64         # built on the M3: arm64 only
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: { matchLabels: { app: practiceops-web } }
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: web
+          image: git.lab.internal/practice/practiceops-web:0.1.0
+          ports: [{ containerPort: 3000 }]
+          env:
+            # Read at RUNTIME by lib/api.ts (a NEXT_PUBLIC_ name would have
+            # been frozen into the image at build time). The Service name
+            # resolves inside the namespace; port 80 maps to the API's 8080.
+            - name: API_URL
+              value: "http://practiceops-api"
+            # GOTCHA: Next's standalone server listens on $HOSTNAME, and the
+            # container runtime sets HOSTNAME to the pod's name. Pinning it
+            # here makes the server listen on every interface, so probes and
+            # Traefik can reach it.
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            # Only used while the API runs with DEV_AUTH=true (test data).
+            # When Keycloak sign-in lands, these go away.
+            - name: DEV_USER
+              value: "max@example.com"
+            - name: DEV_ROLES
+              value: "lead,clearance"
+          readinessProbe:
+            httpGet: { path: /, port: 3000 }
+            initialDelaySeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 3000 }      # alive = listening; "/" depends on the API
+            initialDelaySeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: "1",  memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: practiceops-web
+  namespace: practiceops
+spec:
+  selector: { app: practiceops-web }
+  ports: [{ port: 80, targetPort: 3000 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: practiceops-web-pdb
+  namespace: practiceops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: practiceops-web }

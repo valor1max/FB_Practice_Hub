@@ -17,6 +17,7 @@ import { usePathname } from "next/navigation";
 const nav: { label: string; href?: string }[] = [
   { label: "Today", href: "/" },
   { label: "People", href: "/people" },
+  { label: "Credentials", href: "/credentials" },
   { label: "Capacity", href: "/capacity" },
   { label: "Recognition", href: "/recognition" },
   { label: "Growth", href: "/growth" },

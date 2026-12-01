@@ -9,7 +9,9 @@
 // thing that ruins a delivery month; the leave calendar comes last because
 // it's reference. Don't order sections by how the database is arranged.
 
-import { fetchUtilization, fetchGaps, fetchDemand, fetchPto, fetchMatches, fetchSlots } from "@/lib/api";
+import { fetchUtilization, fetchGaps, fetchDemand, fetchPto, fetchMatches, fetchSlots, fetchPeople } from "@/lib/api";
+import QuickForm from "../QuickForm";
+import { logPto } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -22,20 +24,43 @@ export default async function CapacityPage() {
     // you land in catch. That's right here (a half-rendered capacity page is
     // worse than an honest error), but it's exactly why Promise.allSettled
     // exists for screens where partial data is still useful.
-    const [util, gaps, demand, pto, matches, slots] = await Promise.all([
+    const [util, gaps, demand, pto, matches, slots, people] = await Promise.all([
       fetchUtilization(),
       fetchGaps(),
       fetchDemand(),
       fetchPto(),
       fetchMatches(),
       fetchSlots(),
+      fetchPeople(),
     ]);
+    const personOptions = people.map((p) => ({ value: p.id, label: p.full_name }));
 
     return (
       <>
         <PageHead
           title="Capacity"
           blurb="Who has room, where coverage breaks, and what work is waiting for people."
+        />
+
+        <QuickForm
+          trigger="Log time off"
+          submitLabel="Save time off"
+          intro="Leave feeds the coverage-gap check straight away."
+          action={logPto}
+          fields={[
+            { name: "person_id", label: "Person", type: "select", required: true, options: personOptions },
+            {
+              name: "kind", label: "Kind", type: "select", required: true,
+              options: [
+                { value: "pto", label: "PTO" }, { value: "holiday", label: "Holiday" },
+                { value: "training", label: "Training" }, { value: "surge_recovery", label: "Surge recovery" },
+                { value: "other", label: "Other" },
+              ],
+            },
+            { name: "starts_on", label: "First day", type: "date", required: true },
+            { name: "ends_on", label: "Last day", type: "date", required: true },
+            { name: "notes", label: "Notes", type: "textarea" },
+          ]}
         />
 
         <h2>Coverage gaps</h2>

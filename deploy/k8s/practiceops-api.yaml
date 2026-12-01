@@ -1,8 +1,9 @@
 # ============================================================================
-# Kubernetes manifests for the API — the deploy-day artifact. Commit these to
-# the cluster-config repo and Argo CD does the rest. Nothing here needs to
-# exist while you develop on the MacBook; it waits for hardware.
+# practiceops-api.yaml — the API: Deployment, Service, Ingress, PDB
 # ============================================================================
+# Apply AFTER the database is healthy and practiceops-migrate.yaml has
+# completed (guide, Part 3). Argo CD enforces that order with the Job's
+# PreSync hook; with plain kubectl, you enforce it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,10 +23,14 @@ spec:
     metadata:
       labels: { app: practiceops-api }
     spec:
+      # The image is built on the M3, so it is arm64 only. Without this, a pod
+      # scheduled onto hw1 (amd64) dies with "exec format error".
+      nodeSelector:
+        kubernetes.io/arch: arm64
       # FAILOVER: never put both API replicas on the same node, so one Pi
       # dying leaves the other replica serving. `required` is deliberate —
-      # with 3+ nodes it always schedules; if you ever shrink to 2 nodes and
-      # one is down, the second replica waits (Pending) rather than co-locate.
+      # with 3 Pis it always schedules; if you ever shrink to 2 and one is
+      # down, the second replica waits (Pending) rather than co-locate.
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -38,22 +43,29 @@ spec:
           env:
             - name: PORT
               value: "8080"
+            # Fail closed off-laptop. Real sign-in (Keycloak OIDC) isn't built
+            # yet, so with "false" every request gets 401 — that is correct.
+            # A test-data staging run flips it explicitly (guide, Part 3.7),
+            # and it goes back to "false" before any real data.
             - name: DEV_AUTH
-              value: "false"      # fail closed off-laptop, always.
+              value: "false"
             - name: OIDC_ISSUER
               value: "https://auth.lab.internal/realms/practice"
-            # The API now connects as the LEAST-PRIVILEGE role practiceops_api
-            # (migration 0007). CloudNativePG writes the `uri` key into the
-            # app secret named in postgres-cluster.yaml; the -rw service name
-            # always points at the current primary, so failover needs no
-            # config change here.
-            - name: DATABASE_URL
+            # The API logs in as the LEAST-PRIVILEGE role practiceops_api.
+            # Its password lives in the sealed practiceops-db-api Secret; the
+            # URL is assembled here because that Secret holds only a password.
+            # LEARNING NOTE: $(DB_PASSWORD) is Kubernetes' own substitution of
+            # an env var defined EARLIER in this list — not shell expansion.
+            # The password is hex, so it needs no URL-encoding.
+            # practiceops-db-rw always points at the current primary, so a
+            # failover needs no change here.
+            - name: DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: practiceops-db-app, key: uri }
-            # Migrations are applied by the Job below, as the OWNER role, before
-            # a rollout — not by every pod at startup. Two pods racing to
-            # migrate is safe (sqlx locks) but pointless, and a least-privilege
-            # login must not own schema changes.
+                secretKeyRef: { name: practiceops-db-api, key: password }
+            - name: DATABASE_URL
+              value: "postgres://practiceops_api:$(DB_PASSWORD)@practiceops-db-rw:5432/practiceops"
+            # Migrations run in practiceops-migrate.yaml, as the OWNER, before
+            # a rollout. The least-privilege login cannot change the schema.
             - name: SKIP_MIGRATIONS
               value: "true"
           # Liveness vs readiness — see routes/health.rs for why they differ.
@@ -76,13 +88,15 @@ spec:
   selector: { app: practiceops-api }
   ports: [{ port: 80, targetPort: 8080 }]
 ---
+# One hostname, two backends. Traefik picks the LONGEST matching prefix, so
+# /api/... goes to the API and everything else to the console.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: practiceops
   namespace: practiceops
   annotations:
-    cert-manager.io/cluster-issuer: lab-issuer   # TLS handled by cert-manager
+    cert-manager.io/cluster-issuer: lab-issuer   # TLS from the lab CA (deploy/k8s/lab-ca.yaml)
 spec:
   rules:
     - host: ops.lab.internal
@@ -91,38 +105,14 @@ spec:
           - path: /api
             pathType: Prefix
             backend: { service: { name: practiceops-api, port: { number: 80 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: practiceops-web, port: { number: 80 } } }
   tls:
     - hosts: [ops.lab.internal]
       secretName: practiceops-tls
-
 ---
-# Runs the embedded migrations once per rollout, as the database OWNER, before
-# the Deployment is updated. Argo CD applies this as a PreSync hook so the
-# order is enforced by the deploy, not by memory. On the laptop the API still
-# migrates itself at startup (SKIP_MIGRATIONS unset) — same binary, two modes.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: practiceops-migrate
-  namespace: practiceops
-  annotations:
-    argocd.argoproj.io/hook: PreSync
-    argocd.argoproj.io/hook-delete-policy: HookSucceeded
-spec:
-  backoffLimit: 2
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: migrate
-          image: git.lab.internal/practice/practiceops-api:0.1.0
-          args: ["--migrate-only"]
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef: { name: practiceops-db-owner, key: uri }
----
-# Keep at least one API pod up during node drains (monthly patching).
+# Keep at least one API pod up during node drains (monthly patching, kured).
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

@@ -5,6 +5,7 @@
 
 pub mod capacity;
 pub mod capture;
+pub mod creds;      // certs + clearances + nightly expiry run
 pub mod dashboard;
 pub mod growth;
 pub mod health;

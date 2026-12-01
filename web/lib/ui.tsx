@@ -28,6 +28,17 @@ export function PageHead({ title, blurb }: { title: string; blurb: string }) {
  * common in development, so it names the exact command.
  */
 export function LoadError({ message }: { message: string }) {
+  // Practice-run endpoints answer 422 "select a practice" when the switcher
+  // is on Firm-wide. The API is fine in that case, so "start the API" would
+  // send someone chasing the wrong problem — name the real fix instead.
+  if (message.includes("select a practice")) {
+    return (
+      <div className="queue-empty">
+        This page shows one practice at a time. Pick a practice in the switcher
+        at the top right.
+      </div>
+    );
+  }
   return (
     <div className="error-note">
       Couldn&apos;t load this data. Start the API with{" "}

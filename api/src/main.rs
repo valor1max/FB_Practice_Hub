@@ -76,11 +76,13 @@ async fn main() -> anyhow::Result<()> {
     // ------------------------------------------------------------------
     let pool = db::connect(&config.database_url).await?;
 
-    // Two deployment modes, one binary:
-    //   laptop / compose : migrate at startup (simple, nothing else to run)
-    //   cluster          : a PreSync Job runs `--migrate-only` as the DB owner,
-    //                      and the serving pods start with SKIP_MIGRATIONS=true
-    //                      connected as the least-privilege login role.
+    // Two modes, one binary, and BOTH environments use the same split:
+    //   `--migrate-only`      run as the DB OWNER: apply migrations, exit 0.
+    //                         Laptop: DATABASE_URL="$OWNER_DATABASE_URL" cargo run -- --migrate-only
+    //                         Cluster: the practiceops-migrate Job.
+    //   SKIP_MIGRATIONS=true  serve as the least-privilege login, never migrate.
+    // (With neither, the server migrates at startup: only useful when its
+    //  login is the owner, e.g. a throwaway superuser database.)
     // The least-privilege role cannot create schemas, so a serving pod that
     // tried to migrate would fail — this split is what makes 0007's role
     // separation deployable, not just testable.
@@ -118,6 +120,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/challenge", routes::programs::challenge_router())
         .nest("/api/voice", routes::programs::voice_router())
         .nest("/api/capture", routes::capture::router())
+        .nest("/api/creds", routes::creds::router())
         .nest("/api/practices", routes::practices::router())
         .nest("/api/knowledge", routes::knowledge::router())
         .layer(TraceLayer::new_for_http())

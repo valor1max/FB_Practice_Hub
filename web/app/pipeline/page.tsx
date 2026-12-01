@@ -13,6 +13,8 @@
 // unclassified. Boundaries are easier to hold when they're structural.
 
 import { fetchOpportunities, fetchClawouts } from "@/lib/api";
+import QuickForm from "../QuickForm";
+import { addOpportunity } from "./actions";
 import { PageHead, LoadError, Empty, Tag, money, shortDate } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,27 @@ export default async function PipelinePage() {
         <PageHead
           title="Pipeline"
           blurb="What's in flight, what's coming up for rebid, and where the practice is already positioned."
+        />
+
+        <QuickForm
+          trigger="Add a pursuit"
+          submitLabel="Add pursuit"
+          action={addOpportunity}
+          fields={[
+            { name: "name", label: "Name", required: true },
+            { name: "agency", label: "Agency" },
+            { name: "vehicle", label: "Contract vehicle", placeholder: "GSA MAS" },
+            { name: "current_prime", label: "Current prime" },
+            { name: "recompete_on", label: "Recompete date", type: "date" },
+            { name: "est_value", label: "Estimated value ($)", type: "number", min: 0 },
+            { name: "pwin_pct", label: "pWin (%)", type: "number", min: 0, max: 100 },
+            {
+              name: "stage", label: "Stage", type: "select", required: true,
+              options: ["watch", "shaping", "proposal", "submitted", "won", "lost", "archived"]
+                .map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) })),
+            },
+            { name: "on_vehicle", label: "We're on the vehicle", type: "checkbox" },
+          ]}
         />
 
         <h2>Claw-out candidates</h2>

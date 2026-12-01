@@ -12,7 +12,15 @@
 
 import { cookies } from "next/headers";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+// WHERE THE API IS. Read API_URL first, and keep it WITHOUT the NEXT_PUBLIC_
+// prefix. GOTCHA (tested): Next.js replaces every `process.env.NEXT_PUBLIC_*`
+// with its value AT BUILD TIME, in server code too. A container image built on
+// your Mac would carry "http://localhost:8080" forever, and setting the
+// variable on the pod would change nothing. A plain name like API_URL is read
+// when the server runs, so the same image works on the laptop and the cluster.
+// NEXT_PUBLIC_API_URL stays as a fallback so existing .env.local files work.
+const BASE =
+  process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 /** The cookie name the practice switcher writes. One place, imported by both. */
 export const PRACTICE_COOKIE = "practice_id";
@@ -229,6 +237,28 @@ export const fetchAccelerators = () => get<Accelerator[]>("/api/challenge/accele
 
 export const fetchIdeas = () => get<Idea[]>("/api/voice/ideas");
 export const fetchGigs  = () => get<Gig[]>("/api/voice/gigs");
+
+// ---- Credentials (api/src/routes/creds.rs) ----
+export interface CatalogEntry {
+  id: string; vendor: string; name: string; ladder_stage: number | null;
+  business_driver: string; valid_months: number | null; holders: number;
+}
+export interface PersonCert {
+  id: string; person_id: string; full_name: string; cert_id: string;
+  vendor: string; cert: string; status: string;
+  earned_on: string | null; expires_on: string | null;
+  days_left: number | null; notes: string;
+}
+export interface Clearance {
+  person_id: string; full_name: string; level: string; has_poly: boolean;
+  investigation_date: string | null; reinvestigation_due: string | null;
+  days_to_reinvestigation: number | null; facility_access: string[];
+}
+export const fetchCatalog    = () => get<CatalogEntry[]>("/api/creds/catalog");
+export const fetchCerts      = () => get<PersonCert[]>("/api/creds/certs");
+// 401 unless DEV_ROLES (later: the token) carries the clearance role. The
+// Credentials page catches that and says so instead of failing the page.
+export const fetchClearances = () => get<Clearance[]>("/api/creds/clearances");
 
 export const fetchOpportunities = () => get<Opportunity[]>("/api/capture/opportunities");
 export const fetchClawouts      = () => get<Clawout[]>("/api/capture/clawouts");

@@ -15,6 +15,10 @@ WORKDIR /build
 # Copy manifests first so dependency compilation caches as its own layer —
 # day-to-day code edits then rebuild in seconds, not minutes.
 COPY api/Cargo.toml api/Cargo.lock* ./api/
+# build.rs tells cargo to rebuild when db/migrations changes (sqlx embeds
+# them at compile time). Copied with the manifests so the cached
+# dependency layer is built exactly as the final one will be.
+COPY api/build.rs ./api/
 COPY db ./db
 RUN mkdir -p api/src && echo "fn main() {}" > api/src/main.rs \
  && cargo build --release --manifest-path api/Cargo.toml || true

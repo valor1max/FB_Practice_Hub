@@ -128,7 +128,6 @@ tr:last-child td { border-bottom: none; }
   .nav .wordmark { font-size: 15px; }
   .main { padding: 20px 16px; }
 }
-}
 
 /* ---- forms (People module onward) -----------------------------------
    Added with the People page. Same discipline as the rest: signal colors
@@ -167,7 +166,7 @@ tr:last-child td { border-bottom: none; }
   color: var(--muted);
   margin-bottom: 4px;
 }
-.field input, .field select {
+.field input, .field select, .field textarea {
   font: inherit;
   width: 100%;
   padding: 7px 9px;
@@ -176,7 +175,7 @@ tr:last-child td { border-bottom: none; }
   background: var(--paper);
   color: var(--ink);
 }
-.field input:focus, .field select:focus {
+.field input:focus, .field select:focus, .field textarea:focus {
   background: var(--surface);
   border-color: var(--act);
 }
@@ -186,6 +185,19 @@ tr:last-child td { border-bottom: none; }
   margin: 0 0 12px;
 }
 .actions { display: flex; gap: 8px; }
+
+/* ---- QuickForm (shared module write form) ---------------------------
+   Two columns on a wide panel so a seven-field form doesn't scroll; one
+   column on narrow screens. Textareas and checkboxes span both. */
+.panel:has(.fields) { max-width: 640px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.fields .field.wide { grid-column: 1 / -1; }
+.field small { display: block; margin-top: 3px; font-size: 12px; }
+.field .check { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 500; padding-top: 22px; }
+.field .check input { width: auto; }
+.field input[type="checkbox"] { width: auto; }
+.quickform-closed { margin: 4px 0 8px; }
+@media (max-width: 640px) { .fields { grid-template-columns: 1fr; } }
 
 /* ---- module pages (Capacity .. Pipeline) ----------------------------
    Added with the six module pages. Still the same discipline: signal

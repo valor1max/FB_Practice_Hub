@@ -73,46 +73,55 @@ multi-stage Docker builds. Read files in this order:
 
 ---
 
-## Quick start (MacBook, ~10 minutes)
+## Quick start (MacBook)
+
+The full walkthrough, with every gotcha, is the guide **"PracticeOps: Up and
+Running"**. This is the short form. Every command here was run end to end on a
+clean PostgreSQL 16 and Next.js 16.4.
 
 ```bash
-# One-time setup
-# Rust — use the OFFICIAL installer, not `brew install rustup`.
-# (Homebrew's rustup formula is "keg-only": it installs but is deliberately
-#  NOT put on your PATH, so `rustup-init` appears missing. The official
-#  script below is the supported path and ends with cargo on your PATH.)
+# One-time: Rust via the OFFICIAL installer (Homebrew's rustup is keg-only and
+# never lands on your PATH), and Node 20.9+ for Next.js 16.
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"     # or just open a new terminal tab
+source "$HOME/.cargo/env"
+brew install node
 
-# Container runtime — OrbStack (or Docker Desktop if you prefer)
-brew install orbstack          # then launch OrbStack once so it finishes setup
-docker version                 # verify the docker CLI responds before continuing
+# Postgres 16: use the one you have (EDB installer: psql -U postgres;
+# Homebrew postgresql@16: psql postgres), or `docker compose up -d db`.
+# As the superuser, ONCE (development data only; roles are server-wide):
+#   DROP DATABASE IF EXISTS practiceops;
+#   DROP ROLE IF EXISTS practiceops_api; DROP ROLE IF EXISTS practiceops_clearance_reader;
+#   DROP ROLE IF EXISTS practiceops_app;  DROP ROLE IF EXISTS practiceops;
+#   CREATE ROLE practiceops LOGIN CREATEROLE PASSWORD 'devpassword';
+#   CREATE DATABASE practiceops OWNER practiceops;
 
-# Every day
 cd practiceops
-docker compose up -d                    # Postgres 16 on localhost:5432
 cp .env.example .env
-set -a; source .env; set +a
-cargo run --manifest-path api/Cargo.toml   # migrations auto-apply, API on :8080
+set -a; source .env; set +a                  # TWO URLs: owner (migrations) and API (serving)
 
-# Smoke test (DEV_AUTH mode uses headers instead of tokens)
+# Migrate as the OWNER, then give the API's login its password
+DATABASE_URL="$OWNER_DATABASE_URL" cargo run --manifest-path api/Cargo.toml -- --migrate-only
+psql "$OWNER_DATABASE_URL" -c "ALTER ROLE practiceops_api PASSWORD 'devpassword'"
+
+# Serve as the least-privilege login (SKIP_MIGRATIONS=true is in .env)
+cargo run --manifest-path api/Cargo.toml     # API on :8080
+
+# Smoke test + your first practice (DEV_AUTH mode uses headers instead of tokens)
 curl localhost:8080/api/health/ready
-curl -X POST localhost:8080/api/people \
-  -H 'X-Dev-User: max@example.com' -H 'X-Dev-Roles: lead' \
-  -H 'Content-Type: application/json' \
-  -d '{"full_name":"Max Example","email":"max@example.com","title":"Practice Lead","seniority":"architect"}'
-curl localhost:8080/api/people -H 'X-Dev-User: max@example.com'
+curl -s -H 'X-Dev-User: max@example.com' -H 'X-Dev-Roles: lead' \
+     -H 'Content-Type: application/json' -d '{"name":"ServiceNow Practice"}' \
+     localhost:8080/api/practices
 ```
 
-Frontend (when ready): `npx create-next-app@latest web --typescript --tailwind --app`,
-point its API client at `http://localhost:8080/api`, and reuse the patterns
-from your Family Hub build — this stack is intentionally the same shape.
+Console: `web/` is a complete Next.js 16 project now. `cd web && npm ci`, copy
+`web/.env.example` to `web/.env.local`, then `npm run dev` (http://localhost:3000).
 
 ## Repository layout
 
 ```
 practiceops/
 ├── db/migrations/        # numbered SQL; embedded into the binary at compile time
+├── db/seed/              # demo data (never a migration) + localhost-only loader
 ├── api/                  # Rust/Axum service (stateless; scale = replica count)
 │   ├── Dockerfile        # multi-stage, multi-arch (arm64 Pis + amd64 node)
 │   └── src/
@@ -122,7 +131,12 @@ practiceops/
 │       ├── error.rs      # AppError -> HTTP mapping
 │       ├── auth.rs       # AuthUser extractor: DEV mode now, OIDC path documented
 │       └── routes/       # one file per module (mirrors DB schemas)
-├── deploy/k8s/           # Deployment/Service/Ingress for deploy day
+├── web/                  # Next.js console (server components + small client islands)
+│   ├── app/<module>/     # page.tsx (reads) + actions.ts (fixed-path writes)
+│   ├── app/QuickForm.tsx # the shared write form
+│   └── lib/              # api.ts (reads), write.ts (writes), ui.tsx
+├── scripts/smoke-test.sh # every endpoint, every practice, auth rules, writes
+├── deploy/               # K3s HA install, host hardening, k8s manifests, drills
 ├── docker-compose.yml    # laptop Postgres (+ optional Keycloak)
 └── .env.example
 ```
@@ -214,22 +228,46 @@ return a 422 naming the header. Firm-level data (people, clearances, capacity,
 pipeline, compliance) is deliberately unscoped. Tested: an unscoped request sees
 nothing; a write into another practice is rejected by the database.
 
+11. ✅ Credentials — certs register, catalog with holder counts, clearances
+    (clearance role only, three layers of protection), and the nightly expiry
+    run as `POST /api/creds/expiry-run` (also a button on the page)
+12. ✅ Write forms — log PTO, ledger entries, compliance issues, competency
+    levels, check-ins, ideas + responses, gigs, pursuits, certs, clearances.
+    One shared `web/app/QuickForm.tsx`; each module's `actions.ts` posts to a
+    FIXED path (see `web/lib/write.ts` for why there is no generic action)
+13. ✅ Demo data + smoke test — `db/seed/seed.sh`, `scripts/smoke-test.sh`
+    (112 checks: every GET per practice and firm-wide, auth rules, every write)
+14. ✅ Migration 0009 — two RLS bugs that only appear once the owner is not a
+    superuser (empty contribution scores / everyone "absent"; staffing matches
+    never satisfied a clearance). Details in the migration header.
+
+### Demo data and smoke test
+
+```bash
+set -a; source .env; set +a
+db/seed/seed.sh                          # WIPES and reloads demo data (localhost only)
+scripts/smoke-test.sh                    # API=http://localhost:8090 to target another port
+db/seed/seed.sh                          # again, if you want the demo clean after the writes
+```
+
+The seed is relative to today, so every dashboard signal is always live:
+expired and expiring certs, a reinvestigation inside 90 days, four
+single-point-of-failure skills, a DHA coverage gap (three people out the same
+week), an idea waiting 12 days, overdue 1:1s, and recompetes inside 18 months.
+Two practices (ServiceNow, Full Stack) with cross-staffed people. Pick a
+practice in the header switcher: Recognition, Challenge, Voice and Knowledge
+are per-practice.
+
 ### Still to build
 
-- **Credentials module** — certs and clearances routes + pages. `people.rs` is
-  the template; clearances additionally need `SET LOCAL ROLE
-  practiceops_clearance_reader` inside the request transaction (the RLS and
-  grants are already in migration 0002).
-- **Write forms for the read-only modules** — log PTO, add a ledger entry, set
-  a competency level, respond to an idea, add an opportunity. Every endpoint
-  already exists; copy `app/people/AddPersonForm.tsx` + `actions.ts` and swap
-  the fields.
-- **Nightly expiry job** — flips cert status current → expiring → expired. The
-  SQL is written and commented in migration 0002; it becomes a Kubernetes
-  CronJob hitting an internal endpoint.
 - **Gitea webhook** → `kb_contribution` ledger rows on merged knowledge-library
-  PRs (accepted/merged only, per the program design).
+  PRs (accepted/merged only, per the program design). Needs Gitea.
+- **Expiry CronJob manifest** — the endpoint exists; the CronJob needs a
+  service identity, so it lands with Keycloak.
 - **Keycloak OIDC** — replace DEV_AUTH. The production path is documented
-  step-by-step in `api/src/auth.rs`.
+  step-by-step in `api/src/auth.rs`. (On hold until the app is verified.)
 - **Proposal Vault** — MinIO bucket + upload endpoint. The metadata table and
-  its unclassified-only constraint already exist.
+  its unclassified-only constraint already exist. Needs MinIO.
+- **Lint debt** — `npx eslint` flags every page for JSX inside try/catch
+  (React Compiler rule `react-hooks/error-boundaries`). The fix is moving the
+  error state to an `error.tsx` boundary per route; behavior is fine today.

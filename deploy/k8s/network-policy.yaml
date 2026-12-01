@@ -33,8 +33,7 @@ spec:
     - from: [{ podSelector: { matchLabels: { app: practiceops-web } } }]
       ports: [{ port: 8080 }]
 ---
-# Postgres: the API, the migration Job, its own replicas, and the CNPG operator.
-# Forget the operator and failover breaks silently: it must reach 8000 and 5432.
+# Postgres: the API, the migration Job, and its own replicas.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-to-postgres, namespace: practiceops }
@@ -48,6 +47,22 @@ spec:
       ports: [{ port: 5432 }]
     - from:                                    # instances replicate to each other (all ports)
         - podSelector: { matchLabels: { cnpg.io/cluster: practiceops-db } }
+---
+# The CloudNativePG operator may reach EVERY database cluster in this
+# namespace (any pod carrying a cnpg.io/cluster label), on 8000 (instance
+# status) and 5432. Forget it and failover breaks silently.
+# Kept separate from allow-to-postgres so a second cluster, such as the
+# restore drill's `restore-test`, is managed too; a selector naming only
+# practiceops-db would leave that cluster stuck with no warning.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-cnpg-operator, namespace: practiceops }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: cnpg.io/cluster, operator: Exists }
+  policyTypes: [Ingress]
+  ingress:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
           podSelector: { matchLabels: { app.kubernetes.io/name: cloudnative-pg } }

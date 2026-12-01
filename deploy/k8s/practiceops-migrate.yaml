@@ -1,0 +1,62 @@
+# ============================================================================
+# practiceops-migrate.yaml — run migrations, then set the API login's password
+# ============================================================================
+# Runs once per rollout, BEFORE the API Deployment changes. Argo CD runs it as
+# a PreSync hook; with plain kubectl, apply it, wait for it to complete, then
+# apply the API (guide, Part 3.6).
+#
+# Two steps, in order, in one pod:
+#   1. initContainer `migrate`: the API binary with --migrate-only, logged in
+#      as the OWNER (the operator-generated practiceops-db-app Secret's uri).
+#   2. container `set-api-password`: psql, as the owner, sets practiceops_api's
+#      password from the sealed practiceops-db-api Secret. Migration 0007
+#      created that role with a placeholder password; the owner created it,
+#      so the owner may change it.
+#
+# GOTCHA: a Job's pod template is immutable. To run it again (a new image
+# tag), delete the old one first:
+#   kubectl -n practiceops delete job practiceops-migrate --ignore-not-found
+# Argo CD's BeforeHookCreation policy below does exactly that for you.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: practiceops-migrate
+  namespace: practiceops
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/arch: arm64          # the image is arm64 only (built on the M3)
+      initContainers:
+        - name: migrate
+          image: git.lab.internal/practice/practiceops-api:0.1.0
+          args: ["--migrate-only"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: practiceops-db-app, key: uri }
+      containers:
+        - name: set-api-password
+          # The same image the database runs, so it's already on the nodes
+          # and its psql matches the server's version.
+          image: ghcr.io/cloudnative-pg/postgresql:16.9
+          command: ["/bin/sh", "-c"]
+          # GOTCHA (tested): psql does NOT expand :'pw' in a -c command, only
+          # in input it reads, so the statement is piped in. :'pw' quotes the
+          # value as a SQL literal, so the password can't break the statement.
+          args:
+            - |
+              echo "ALTER ROLE practiceops_api PASSWORD :'pw';" \
+                | psql "$OWNER_URI" -X -v ON_ERROR_STOP=1 -v pw="$API_PASSWORD"
+          env:
+            - name: OWNER_URI
+              valueFrom:
+                secretKeyRef: { name: practiceops-db-app, key: uri }
+            - name: API_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: practiceops-db-api, key: password }

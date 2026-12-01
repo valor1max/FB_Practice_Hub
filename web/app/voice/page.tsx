@@ -8,14 +8,17 @@
 // anything over a week old is flagged. A rule nobody can see is a rule that
 // quietly stops happening.
 
-import { fetchIdeas, fetchGigs } from "@/lib/api";
+import { fetchIdeas, fetchGigs, fetchPeople } from "@/lib/api";
+import QuickForm from "../QuickForm";
+import { respondToIdea, submitIdea, postGig } from "./actions";
 import { PageHead, LoadError, Empty, Tag } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function VoicePage() {
   try {
-    const [ideas, gigs] = await Promise.all([fetchIdeas(), fetchGigs()]);
+    const [ideas, gigs, people] = await Promise.all([fetchIdeas(), fetchGigs(), fetchPeople()]);
+    const personOptions = people.map((p) => ({ value: p.id, label: p.full_name }));
 
     // Splitting in the client rather than making two API calls: the list is
     // small, one round trip is cheaper, and "awaiting a response" vs
@@ -30,6 +33,54 @@ export default async function VoicePage() {
         <PageHead
           title="Voice"
           blurb="Ideas people have raised, what came back, and work looking for hands."
+        />
+
+        <QuickForm
+          trigger="Raise an idea"
+          submitLabel="Submit idea"
+          intro="Every idea gets a written response — even a no comes with reasons."
+          action={submitIdea}
+          fields={[
+            { name: "submitted_by", label: "From", type: "select", required: true, options: personOptions },
+            { name: "title", label: "Idea", required: true },
+            { name: "body", label: "Details", type: "textarea" },
+          ]}
+        />
+        {waiting.length > 0 && (
+          <QuickForm
+            trigger="Respond to an idea"
+            submitLabel="Send response"
+            intro="Accepted and declined both need a written response; the database refuses one without it."
+            action={respondToIdea}
+            fields={[
+              {
+                name: "idea_id", label: "Idea", type: "select", required: true,
+                options: waiting.map((i) => ({ value: i.id, label: `${i.title} (${i.days_open}d)` })),
+              },
+              {
+                name: "status", label: "Decision", type: "select", required: true,
+                options: [
+                  { value: "accepted", label: "Accept" },
+                  { value: "declined", label: "Decline" },
+                  { value: "in_review", label: "Still reviewing" },
+                ],
+              },
+              { name: "responded_by", label: "Responding as", type: "select", required: true, options: personOptions },
+              { name: "response", label: "Response", type: "textarea", required: true },
+            ]}
+          />
+        )}
+        <QuickForm
+          trigger="Post a gig"
+          submitLabel="Post gig"
+          action={postGig}
+          fields={[
+            { name: "requested_by", label: "Requested by", type: "select", required: true, options: personOptions },
+            { name: "title", label: "Gig", required: true },
+            { name: "skills_needed", label: "Skills", placeholder: "React, Terraform", hint: "Comma-separated." },
+            { name: "est_hours", label: "Estimated hours", type: "number", min: 1 },
+            { name: "description", label: "Description", type: "textarea" },
+          ]}
         />
 
         <h2>Awaiting a response</h2>

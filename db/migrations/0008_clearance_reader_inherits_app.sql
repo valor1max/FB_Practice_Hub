@@ -1,0 +1,26 @@
+-- ============================================================================
+-- 0008_clearance_reader_inherits_app.sql
+-- ============================================================================
+-- THE BUG THIS FIXES: api/src/db.rs gives a request ONE role for its
+-- transaction:
+--     SET LOCAL ROLE practiceops_app;               -- everyone
+--     SET LOCAL ROLE practiceops_clearance_reader;  -- callers allowed to see clearances
+-- SET ROLE *replaces* your privileges with that role's; it does not add to
+-- them. practiceops_clearance_reader was only ever granted the creds and
+-- recognition schemas, so a clearance-reading request lost access to core,
+-- capacity, growth and the rest, and every page failed with
+-- "permission denied for schema core". (The console's suggested
+-- DEV_ROLES=lead,clearance hits this on every page.)
+--
+-- LEARNING NOTE: the fix is role INHERITANCE, not more GRANT lines. Making
+-- the elevated role a MEMBER of the baseline role means "everything the app
+-- can do, plus clearances" — and any grant added to practiceops_app in a
+-- future migration reaches clearance readers automatically, so the two can
+-- never drift apart again. Row-level-security policies written
+-- "TO practiceops_app" also apply to members of that role, so practice
+-- scoping keeps working for clearance readers too.
+--
+-- Who can run this: the migration owner created practiceops_app (0002), and
+-- in PostgreSQL 16 the creator of a role holds ADMIN OPTION on it, which is
+-- exactly the right needed to grant its membership.
+GRANT practiceops_app TO practiceops_clearance_reader;

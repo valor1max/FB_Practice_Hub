@@ -1,0 +1,50 @@
+# ============================================================================
+# drills/restore-test.yaml — prove the offsite backup restores
+# ============================================================================
+# A backup you have never restored is a hypothesis. This creates a SEPARATE
+# one-instance cluster, `restore-test`, from the newest base backup plus WAL in
+# the object store, next to production and touching nothing of it. Compare a
+# few counts, then delete it. Do this before real data, then quarterly.
+#
+# LEARNING NOTE — serverName: backups live in the bucket under a folder named
+# for the cluster that WROTE them (practiceops-db). The external cluster's
+# name and serverName are both set to that, so the restore reads the right
+# folder whichever one the operator consults.
+#
+# NO `backup:` section on purpose: a restored cluster that archived WAL to the
+# same path would write into production's backup folder.
+#
+# Uses the in-tree barmanObjectStore, deprecated since CloudNativePG 1.26 and
+# removed in 1.28. It works on the 1.26 operator this scaffold installs; move
+# to the Barman Cloud Plugin before upgrading the operator past 1.27.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: restore-test
+  namespace: practiceops
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.9
+  storage:
+    size: 20Gi
+    storageClass: longhorn
+  affinity:
+    nodeSelector:
+      kubernetes.io/arch: arm64
+  bootstrap:
+    recovery:
+      source: practiceops-db
+      # To restore to a moment instead of "latest" (the bad-DELETE case):
+      # recoveryTarget:
+      #   targetTime: "2026-11-02 14:05:00+00"
+  externalClusters:
+    - name: practiceops-db
+      barmanObjectStore:
+        serverName: practiceops-db
+        destinationPath: "s3://practiceops-backups/db/"
+        endpointURL: "https://s3.us-west-004.backblazeb2.com"   # same as postgres-cluster.yaml
+        s3Credentials:
+          accessKeyId:     { name: backup-creds, key: ACCESS_KEY_ID }
+          secretAccessKey: { name: backup-creds, key: ACCESS_SECRET_KEY }
+        wal:
+          maxParallel: 2

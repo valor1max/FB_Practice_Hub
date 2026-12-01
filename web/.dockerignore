@@ -1,0 +1,8 @@
+# Keep the build context small and secret-free.
+node_modules
+.next
+# Local settings (DEV_USER, API_URL, anything else) never belong in an image.
+.env*.local
+.env
+npm-debug.log*
+.git

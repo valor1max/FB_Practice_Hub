@@ -6,11 +6,18 @@ initialize the framework first, then copy them over it:
 ```bash
 cd practiceops
 npx create-next-app@latest web-tmp --typescript --app --no-tailwind --eslint \
-  --src-dir=false --import-alias "@/*"
+  --no-src-dir --import-alias "@/*" --use-npm --disable-git --yes
 # merge the generated project with these files (ours win on conflict):
 rsync -a web-tmp/ web/ --ignore-existing && rm -rf web-tmp
 cd web && npm run dev            # http://localhost:3000  (API must be on :8080)
 ```
+
+- `--disable-git`: without it, create-next-app makes a git repo INSIDE web/
+  and the outer repo silently stops tracking the console.
+- `next.config.ts` SHIPS with these files and must win the merge. Next 16's
+  generated config turns on `cacheComponents`, which rejects the
+  `export const dynamic = "force-dynamic"` every page uses. Ours also sets
+  `output: "standalone"` for the Docker image.
 
 Why --no-tailwind: the console uses a small hand-written token system
 (app/globals.css). At this component count a utility framework adds more
@@ -18,13 +25,20 @@ concept-load than it removes — and writing the tokens yourself teaches more.
 
 Environment (create web/.env.local):
 ```
-NEXT_PUBLIC_API_URL=http://localhost:8080
+API_URL=http://localhost:8080
 DEV_USER=max@example.com
 DEV_ROLES=lead,clearance
 ```
-DEV_USER/DEV_ROLES are read SERVER-SIDE only (lib/api.ts runs in server
-components), mirroring the API's DEV_AUTH mode. When Keycloak lands, api.ts
-swaps these headers for a bearer token and nothing else changes.
+`API_URL` is read when the server STARTS. Don't use `NEXT_PUBLIC_API_URL` for
+this: Next.js freezes every NEXT_PUBLIC_ value into the build (server code
+included), so a container image would call localhost forever. (It still
+works as a fallback for old .env.local files.) DEV_USER/DEV_ROLES are read
+SERVER-SIDE only (lib/api.ts runs in server components), mirroring the API's
+DEV_AUTH mode. When Keycloak lands, api.ts swaps these headers for a bearer
+token and nothing else changes.
+
+Container image: `docker build --platform linux/arm64 --provenance=false -t
+git.lab.internal/practice/practiceops-web:0.1.0 web` (see the Dockerfile).
 
 ## Pages
 

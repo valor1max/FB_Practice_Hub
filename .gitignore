@@ -1,1 +1,26 @@
+# macOS
 .DS_Store
+
+# Rust build output (1.5 GB+ — never commit)
+api/target/
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
+
+# Environment files: secrets stay local. Commit only *.example.
+.env
+.env.*
+!.env.example
+web/.env*
+!web/.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local tool config (launch ports etc.)
+.claude/
