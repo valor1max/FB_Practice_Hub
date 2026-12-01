@@ -120,6 +120,8 @@ async fn list_people(
           FROM core.people
          WHERE ($1::boolean IS NULL OR is_active = $1)
            AND ($2::text    IS NULL OR seniority = $2)
+           -- Switcher: the selected practice's members (everyone when firm-wide).
+           AND core.in_practice_view(id)
          ORDER BY full_name
         "#,
     )

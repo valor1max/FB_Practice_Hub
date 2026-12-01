@@ -80,6 +80,7 @@ async fn matrix(
                c.level, c.assessed_on
           FROM growth.competency c
           JOIN core.people p  ON p.id = c.person_id AND p.is_active
+                             AND core.in_practice_view(p.id)
           JOIN growth.skills s ON s.id = c.skill_id
          ORDER BY p.full_name, s.domain, s.name
         "#,
@@ -212,7 +213,7 @@ async fn suggestions(
           JOIN creds.cert_catalog next_cert
                  ON next_cert.vendor = held.vendor
                 AND next_cert.ladder_stage = held.ladder_stage + 1
-         WHERE p.is_active
+         WHERE p.is_active AND core.in_practice_view(p.id)
            AND NOT EXISTS (
                  SELECT 1 FROM creds.person_certs x
                   WHERE x.person_id = p.id AND x.cert_id = next_cert.id)
@@ -226,7 +227,7 @@ async fn suggestions(
           JOIN growth.competency c ON c.person_id = p.id AND c.level >= 2
           JOIN growth.skills s     ON s.id = c.skill_id
           JOIN creds.cert_catalog cc ON cc.id = s.related_cert_id
-         WHERE p.is_active
+         WHERE p.is_active AND core.in_practice_view(p.id)
            AND NOT EXISTS (
                  SELECT 1 FROM creds.person_certs x
                   WHERE x.person_id = p.id AND x.cert_id = cc.id)
@@ -274,6 +275,7 @@ async fn list_check_ins(
                   (c.next_due IS NOT NULL AND c.next_due < current_date) AS overdue
              FROM growth.check_ins c
              JOIN core.people p ON p.id = c.person_id AND p.is_active
+                               AND core.in_practice_view(p.id)
              JOIN core.people m ON m.id = c.mentor_id
             ORDER BY c.person_id, c.held_on DESC"#,
     )

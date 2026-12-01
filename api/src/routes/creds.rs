@@ -69,7 +69,8 @@ async fn list_catalog(
         r#"
         SELECT c.id, c.vendor, c.name, c.ladder_stage, c.business_driver, c.valid_months,
                COUNT(pc.id) FILTER (WHERE pc.status IN ('current','delta','expiring')
-                                      AND p.is_active)::bigint AS holders
+                                      AND p.is_active
+                                      AND core.in_practice_view(p.id))::bigint AS holders
           FROM creds.cert_catalog c
           LEFT JOIN creds.person_certs pc ON pc.cert_id = c.id
           LEFT JOIN core.people p         ON p.id = pc.person_id
@@ -173,7 +174,7 @@ async fn list_certs(
     // rest by name. The page reads top-down as "what needs action".
     let sql = format!(
         r#"{PERSON_CERT_SELECT}
-         WHERE p.is_active
+         WHERE p.is_active AND core.in_practice_view(p.id)
            AND ($1::uuid IS NULL OR pc.person_id = $1)
            AND ($2::text IS NULL OR pc.status::text = $2)
          ORDER BY CASE pc.status WHEN 'expired' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END,
@@ -297,7 +298,7 @@ async fn list_clearances(
     user.require(Role::ClearanceReader)?;
     let mut tx = db::scoped(&state.pool, &user).await?;
     let rows = sqlx::query_as::<_, Clearance>(&format!(
-        "{CLEARANCE_SELECT} WHERE p.is_active ORDER BY c.reinvestigation_due NULLS LAST, p.full_name"
+        "{CLEARANCE_SELECT} WHERE p.is_active AND core.in_practice_view(p.id) ORDER BY c.reinvestigation_due NULLS LAST, p.full_name"
     ))
     .fetch_all(&mut *tx)
     .await?;

@@ -64,7 +64,7 @@ async fn utilization(
                  ON a.person_id = p.id
                 AND a.starts_on <= current_date
                 AND (a.ends_on IS NULL OR a.ends_on >= current_date)
-         WHERE p.is_active
+         WHERE p.is_active AND core.in_practice_view(p.id)
          GROUP BY p.id, p.full_name, p.seniority
          ORDER BY allocated_pct DESC, p.full_name
         "#,
@@ -101,7 +101,7 @@ async fn list_pto(
         SELECT t.id, t.person_id, p.full_name, t.starts_on, t.ends_on, t.kind, t.notes
           FROM capacity.pto t
           JOIN core.people p ON p.id = t.person_id
-         WHERE t.ends_on >= current_date
+         WHERE t.ends_on >= current_date AND core.in_practice_view(t.person_id)
          ORDER BY t.starts_on
         "#,
     )
@@ -193,6 +193,7 @@ async fn coverage_gaps(
         SELECT project, MIN(day) AS day, MIN(present) AS present, MAX(assigned) AS assigned
           FROM capacity.coverage_gaps
          WHERE day <= current_date + 90
+           AND project IN (SELECT name FROM core.projects WHERE core.project_in_practice_view(id))
          GROUP BY project
          ORDER BY MIN(day)
         "#,
@@ -236,7 +237,7 @@ async fn open_demand(
                  WHERE m.demand_id = d.id)::bigint AS candidates
           FROM capacity.demand d
           JOIN core.projects pr ON pr.id = d.project_id
-         WHERE d.is_open
+         WHERE d.is_open AND core.project_in_practice_view(d.project_id)
          ORDER BY d.needed_from
         "#,
     )
@@ -334,7 +335,12 @@ async fn staffing_matches(
 ) -> Result<Json<Vec<StaffingMatch>>, AppError> {
     let mut tx = db::scoped(&state.pool, &user).await?;
     let rows = sqlx::query_as::<_, StaffingMatch>(
-        "SELECT * FROM capacity.staffing_matches ORDER BY project, skill, allocated_pct, full_name",
+        // Candidates from the selected practice, for that practice's projects.
+        r#"SELECT m.* FROM capacity.staffing_matches m
+             JOIN capacity.demand d ON d.id = m.demand_id
+            WHERE core.in_practice_view(m.person_id)
+              AND core.project_in_practice_view(d.project_id)
+            ORDER BY m.project, m.skill, m.allocated_pct, m.full_name"#,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -356,7 +362,7 @@ async fn slot_status(
 ) -> Result<Json<Vec<SlotStatus>>, AppError> {
     let mut tx = db::scoped(&state.pool, &user).await?;
     let rows = sqlx::query_as::<_, SlotStatus>(
-        "SELECT * FROM capacity.slot_status ORDER BY open_slots DESC, project",
+        "SELECT * FROM capacity.slot_status WHERE core.project_in_practice_view(project_id) ORDER BY open_slots DESC, project",
     )
     .fetch_all(&mut *tx)
     .await?;

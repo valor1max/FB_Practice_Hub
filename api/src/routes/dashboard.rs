@@ -78,7 +78,7 @@ async fn dashboard(
     // for COUNT(*). The `: i64` turbofish tells sqlx what Postgres bigint
     // maps to.
     let active_people =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM core.people WHERE is_active")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM core.people WHERE is_active AND core.in_practice_view(id)")
             .fetch_one(&mut **pool)
             .await?;
     let open_ideas =
@@ -110,6 +110,7 @@ async fn dashboard(
         r#"SELECT p.full_name, cc.name, pc.expires_on, pc.status::text
              FROM creds.person_certs pc
              JOIN core.people p        ON p.id = pc.person_id AND p.is_active
+                                      AND core.in_practice_view(p.id)
              JOIN creds.cert_catalog cc ON cc.id = pc.cert_id
             WHERE pc.status IN ('expired','expiring')
             ORDER BY pc.status = 'expired' DESC, pc.expires_on NULLS LAST"#,
@@ -169,6 +170,7 @@ async fn dashboard(
         r#"SELECT project, min(day), min(present), max(assigned)
              FROM capacity.coverage_gaps
             WHERE day <= current_date + 30
+              AND project IN (SELECT name FROM core.projects WHERE core.project_in_practice_view(id))
             GROUP BY project
             ORDER BY min(day)"#,
     )

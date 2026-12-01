@@ -224,9 +224,15 @@ Built and verified against a live PostgreSQL 16 (23/23 endpoints returning 200):
 → `db::scoped()` opens a transaction, `SET LOCAL ROLE practiceops_app` (or the
 clearance reader), `set_config('app.practice_id', …)` → every practice-run table's
 RLS policy filters on it. No header means practice-run reads return `[]` and writes
-return a 422 naming the header. Firm-level data (people, clearances, capacity,
-pipeline, compliance) is deliberately unscoped. Tested: an unscoped request sees
-nothing; a write into another practice is rejected by the database.
+return a 422 naming the header. Tested: an unscoped request sees nothing; a
+write into another practice is rejected by the database.
+
+Firm-level data (people, capacity, certs, clearances, competency, compliance)
+follows the switcher too, as a VIEW filter rather than security (migration
+0010): with a practice selected, lists show that practice's members, and
+projects that any of them are assigned to. Firm-wide shows everyone. Shared
+reference lists (cert catalog, skills) and the Pipeline stay firm-wide —
+opportunities have no practice yet.
 
 11. ✅ Credentials — certs register, catalog with holder counts, clearances
     (clearance role only, three layers of protection), and the nightly expiry

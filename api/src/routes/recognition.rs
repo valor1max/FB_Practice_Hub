@@ -239,7 +239,7 @@ async fn flags(
         r#"SELECT f.id, f.person_id, p.full_name, f.issue, f.opened_on, f.resolved_on, f.notes
              FROM recognition.compliance_flags f
              JOIN core.people p ON p.id = f.person_id
-            WHERE f.resolved_on IS NULL
+            WHERE f.resolved_on IS NULL AND core.in_practice_view(f.person_id)
             ORDER BY f.opened_on"#,
     )
     .fetch_all(&mut *tx)
