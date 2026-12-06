@@ -20,6 +20,7 @@ import {
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 import QuickForm from "../QuickForm";
 import { recordCert, setClearance, runExpiryCheck } from "./actions";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -96,7 +97,7 @@ export default async function CredentialsPage() {
         {needsAction.length === 0 ? (
           <Empty>Every certification on file is current.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr><th>Person</th><th>Certification</th><th>Status</th><th>Expiry</th><th>Notes</th></tr>
             </thead>
@@ -111,7 +112,7 @@ export default async function CredentialsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
         <QuickForm
           trigger="Run expiry check now"
@@ -125,7 +126,7 @@ export default async function CredentialsPage() {
         {register.length === 0 ? (
           <Empty>No certifications recorded yet.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr><th>Person</th><th>Certification</th><th>Status</th><th>Earned</th><th>Expires</th></tr>
             </thead>
@@ -140,14 +141,14 @@ export default async function CredentialsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Catalog</h2>
         {catalog.length === 0 ? (
           <Empty>The catalog is empty.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr><th>Certification</th><th>Why it matters</th><th>Valid for</th><th>Holders</th></tr>
             </thead>
@@ -163,7 +164,7 @@ export default async function CredentialsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Clearances</h2>
@@ -196,7 +197,7 @@ export default async function CredentialsPage() {
             {clearances.length === 0 ? (
               <Empty>No clearances on file.</Empty>
             ) : (
-              <table>
+              <FilterTable>
                 <thead>
                   <tr><th>Person</th><th>Level</th><th>Reinvestigation due</th><th>Facilities</th></tr>
                 </thead>
@@ -219,7 +220,7 @@ export default async function CredentialsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </FilterTable>
             )}
           </>
         )}

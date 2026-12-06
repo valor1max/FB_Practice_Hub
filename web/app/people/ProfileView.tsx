@@ -10,6 +10,7 @@
 import Link from "next/link";
 import type { Profile, PathwayProgress } from "@/lib/api";
 import { Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 const LEVELS = ["none", "learning", "working", "strong", "expert"];
 const STANDARD_LABEL: Record<string, string> = {
@@ -105,7 +106,7 @@ export default function ProfileView({ p }: { p: Profile }) {
       {p.suggestions.length === 0 ? (
         <Empty>Nothing suggested right now.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Certification</th><th>Why</th><th>Business driver</th></tr></thead>
           <tbody>
             {p.suggestions.map((s, i) => (
@@ -116,7 +117,7 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Recognition</h2>
@@ -126,7 +127,7 @@ export default function ProfileView({ p }: { p: Profile }) {
           pick the person&apos;s practice in the switcher to see theirs.
         </Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Date</th><th>For</th><th>From</th><th>Notes</th></tr></thead>
           <tbody>
             {p.recognition.map((r, i) => (
@@ -142,14 +143,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Coaching from peer review</h2>
       {p.coaching.length === 0 ? (
         <Empty>No review notes yet.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Date</th><th>Reviewer</th><th>Talked about</th><th>Note</th><th></th></tr></thead>
           <tbody>
             {p.coaching.map((c, i) => (
@@ -162,14 +163,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Work now</h2>
       {p.assignments.length === 0 ? (
         <Empty>No current assignments.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Project</th><th>Role</th><th className="num">Allocation</th><th>Dates</th></tr></thead>
           <tbody>
             {p.assignments.map((a, i) => (
@@ -181,7 +182,7 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       {p.pursuits && (
@@ -190,7 +191,7 @@ export default function ProfileView({ p }: { p: Profile }) {
           {p.pursuits.length === 0 ? (
             <Empty>Not linked to any live pursuit.</Empty>
           ) : (
-            <table>
+            <FilterTable>
               <thead><tr><th>Pursuit</th><th>Stage</th><th>Phase</th><th>Role</th><th className="num">Allocation</th><th>Status</th></tr></thead>
               <tbody>
                 {p.pursuits.map((s, i) => (
@@ -207,7 +208,7 @@ export default function ProfileView({ p }: { p: Profile }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
           )}
         </>
       )}
@@ -216,7 +217,7 @@ export default function ProfileView({ p }: { p: Profile }) {
       {p.competency.length === 0 ? (
         <Empty>No competency levels recorded yet.</Empty>
       ) : (
-        <table className="compact">
+        <FilterTable className="compact">
           <thead><tr><th>Skill</th><th>Domain</th><th>Level</th><th>Assessed</th></tr></thead>
           <tbody>
             {p.competency.map((c) => (
@@ -231,14 +232,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Certifications</h2>
       {p.certs.length === 0 ? (
         <Empty>No certifications recorded.</Empty>
       ) : (
-        <table className="compact">
+        <FilterTable className="compact">
           <thead><tr><th>Cert</th><th>Status</th><th>Earned</th><th>Expires</th></tr></thead>
           <tbody>
             {p.certs.map((c) => (
@@ -250,14 +251,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Build challenge</h2>
       {p.challenge.length === 0 ? (
         <Empty>Not on a challenge team in this practice view.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Challenge</th><th>Team</th><th>Problem</th><th className="num">Score</th></tr></thead>
           <tbody>
             {p.challenge.map((c, i) => (
@@ -269,14 +270,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Talks, study groups, office hours</h2>
       {p.events.length === 0 ? (
         <Empty>None yet in this practice view.</Empty>
       ) : (
-        <table className="compact">
+        <FilterTable className="compact">
           <tbody>
             {p.events.map((e, i) => (
               <tr key={i}>
@@ -286,14 +287,14 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>1:1s</h2>
       {p.check_ins.length === 0 ? (
         <Empty>No 1:1s logged.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Held</th><th>With</th><th>Goals agreed</th><th>Next due</th></tr></thead>
           <tbody>
             {p.check_ins.map((c, i) => (
@@ -305,7 +306,7 @@ export default function ProfileView({ p }: { p: Profile }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
     </>
   );

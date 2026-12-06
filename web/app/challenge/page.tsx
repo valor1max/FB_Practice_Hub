@@ -12,6 +12,7 @@
 
 import { fetchChallenges, fetchTeams, fetchAccelerators } from "@/lib/api";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function ChallengePage() {
             pulled from live pursuits.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -70,14 +71,14 @@ export default async function ChallengePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Teams</h2>
         {teams.length === 0 ? (
           <Empty>No teams registered yet.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Team</th>
@@ -107,7 +108,7 @@ export default async function ChallengePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
         <p className="note">
           Scores weight mission relevance 30, technical quality 25, demo impact 25,
@@ -121,7 +122,7 @@ export default async function ChallengePage() {
             they harden.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -154,7 +155,7 @@ export default async function ChallengePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
       </>
     );

@@ -16,6 +16,7 @@ import { PathwaysSection, TrainingPlan } from "./Pathways";
 import QuickForm from "../QuickForm";
 import { setCompetency, logCheckIn } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -121,7 +122,7 @@ export default async function GrowthPage() {
             changes projects.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Skill</th>
@@ -140,7 +141,7 @@ export default async function GrowthPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Check-ins</h2>
@@ -150,7 +151,7 @@ export default async function GrowthPage() {
             when the next one is due.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -179,7 +180,7 @@ export default async function GrowthPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Competency matrix</h2>
@@ -193,7 +194,7 @@ export default async function GrowthPage() {
           // wide matrix never forces the whole page sideways. Without this,
           // one extra skill column breaks the layout of every other section.
           <div className="scroll-x">
-            <table>
+            <FilterTable>
               <thead>
                 <tr>
                   <th>Name</th>
@@ -223,7 +224,7 @@ export default async function GrowthPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
           </div>
         )}
 
@@ -234,7 +235,7 @@ export default async function GrowthPage() {
             are linked to certs.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -261,7 +262,7 @@ export default async function GrowthPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <PathwaysSection pathways={pathways} progress={progress} personOptions={personOptions} />

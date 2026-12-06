@@ -18,6 +18,7 @@ import { fetchLedger, fetchScores, fetchAbsent, fetchFlags, fetchPeople } from "
 import QuickForm from "../QuickForm";
 import { addLedgerEntry, openComplianceFlag } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,7 @@ export default async function RecognitionPage() {
         {flags.length > 0 && (
           <>
             <h2>Open compliance issues</h2>
-            <table>
+            <FilterTable>
               <thead>
                 <tr>
                   <th>Name</th>
@@ -98,7 +99,7 @@ export default async function RecognitionPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
             <p className="note">
               An open issue holds any payout for that person until it&apos;s resolved.
             </p>
@@ -112,7 +113,7 @@ export default async function RecognitionPage() {
             period&apos;s weights are set.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -142,7 +143,7 @@ export default async function RecognitionPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Not in the ledger this quarter</h2>
@@ -150,7 +151,7 @@ export default async function RecognitionPage() {
           <Empty>Everyone on the roster has at least one entry this quarter.</Empty>
         ) : (
           <>
-            <table>
+            <FilterTable>
               <thead>
                 <tr>
                   <th>Name</th>
@@ -165,7 +166,7 @@ export default async function RecognitionPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
             <p className="note">
               Being absent here is a prompt to look, not a judgment — contribution is
               often a visibility problem rather than a performance one.
@@ -180,7 +181,7 @@ export default async function RecognitionPage() {
             automatically, and can be added by hand for everything else.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Date</th>
@@ -214,7 +215,7 @@ export default async function RecognitionPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
       </>
     );

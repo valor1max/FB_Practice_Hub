@@ -18,6 +18,7 @@ import QuickForm from "../QuickForm";
 import ActionButton from "../ActionButton";
 import { logPto, addWindow, deleteWindow, addDemand } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -84,7 +85,7 @@ export default async function CapacityPage() {
         {gaps.length === 0 ? (
           <Empty>No projects drop below their coverage floor in the next 90 days.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Project</th>
@@ -111,7 +112,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
         <p className="note">
           A normal day is a gap below 60% present. A change window needs everyone, so any
@@ -144,7 +145,7 @@ export default async function CapacityPage() {
         {windows.length === 0 ? (
           <Empty>No upcoming windows. Add holidays and CR windows so coverage checks know about them.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr><th>Window</th><th>Kind</th><th>Dates</th><th>Applies to</th><th></th></tr>
             </thead>
@@ -170,14 +171,14 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Utilization</h2>
         {util.length === 0 ? (
           <Empty>No active people yet. Add the roster under People.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -212,7 +213,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Open demand</h2>
@@ -244,7 +245,7 @@ export default async function CapacityPage() {
         {demand.length === 0 ? (
           <Empty>No open surge requests.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Project</th>
@@ -281,7 +282,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Who could fill each seat</h2>
@@ -291,7 +292,7 @@ export default async function CapacityPage() {
             clearance, and availability bar for the ones that are open.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Project</th>
@@ -325,7 +326,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
         <p className="note">
           A candidate meets the skill level, holds at least the required clearance and any
@@ -338,7 +339,7 @@ export default async function CapacityPage() {
         {slots.length === 0 ? (
           <Empty>No active projects.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Project</th>
@@ -357,7 +358,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
         <p className="note">Computed from assignments and open demand — never stored, so it cannot drift.</p>
 
@@ -365,7 +366,7 @@ export default async function CapacityPage() {
         {pto.length === 0 ? (
           <Empty>No leave scheduled.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Name</th>
@@ -386,7 +387,7 @@ export default async function CapacityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
       </>
     );

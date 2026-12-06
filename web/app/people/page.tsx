@@ -22,6 +22,7 @@
 import Link from "next/link";
 import { fetchPeople, type Person } from "@/lib/api";
 import AddPersonForm from "./AddPersonForm";
+import FilterTable from "@/app/FilterTable";
 
 // force-dynamic tells Next: never cache this page's HTML, re-render on every
 // request. Default Next behavior would statically cache it at build time,
@@ -88,7 +89,7 @@ export default async function PeoplePage() {
           No one on the roster yet. Add your first person above.
         </div>
       ) : (
-        <table>
+        <FilterTable>
           <thead>
             <tr>
               <th>Name</th>
@@ -116,7 +117,7 @@ export default async function PeoplePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
     </>
   );

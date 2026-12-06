@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { fetchSavedReports, type SavedReportSummary } from "@/lib/api";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export default async function ReportsPage() {
       {reports.length === 0 ? (
         <Empty>No saved reports yet. Build one and save it to share it here.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead>
             <tr><th>Report</th><th>Data</th><th>Saved by</th><th>Updated</th></tr>
           </thead>
@@ -55,7 +56,7 @@ export default async function ReportsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
       <p className="note">
         Reports follow the practice switcher: the same saved report shows the

@@ -21,6 +21,7 @@ import {
 import { PageHead, LoadError, Empty, Tag, money, shortDate } from "@/lib/ui";
 import QuickForm, { type Field } from "../../QuickForm";
 import { updateOpportunity, updateNotes, addComment, linkPractitioner } from "../actions";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -160,7 +161,7 @@ export default async function PursuitPage({ params }: { params: Promise<{ id: st
         <Empty>No one linked yet. Link the people you&apos;d bid so the staffing outlook can see them.</Empty>
       ) : (
         <div className="scroll-x">
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Practitioner</th><th>Role</th><th>Phase</th><th className="num">Allocation</th>
@@ -196,14 +197,14 @@ export default async function PursuitPage({ params }: { params: Promise<{ id: st
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         </div>
       )}
 
       {detail.competitors.length > 0 && (
         <>
           <h2>Competitors</h2>
-          <table>
+          <FilterTable>
             <thead><tr><th>Competitor</th><th>Threat</th><th>Notes</th></tr></thead>
             <tbody>
               {detail.competitors.map((c) => (
@@ -218,7 +219,7 @@ export default async function PursuitPage({ params }: { params: Promise<{ id: st
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         </>
       )}
 

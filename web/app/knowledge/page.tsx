@@ -23,6 +23,7 @@ import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 import QuickForm, { type Field } from "../QuickForm";
 import ActionButton from "../ActionButton";
 import { proposeEntry, moveEntry, logReview, markFollowedUp } from "./actions";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -127,7 +128,7 @@ export default async function KnowledgePage() {
       {inReview.length === 0 ? (
         <Empty>Nothing waiting on a gate.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead>
             <tr><th>Entry</th><th>Type</th><th>Contributor</th><th>Gate</th><th>Opened</th><th></th></tr>
           </thead>
@@ -158,7 +159,7 @@ export default async function KnowledgePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
       <p className="note">
         Two gates before merge: a technical review, then a sanitization review for anything
@@ -170,7 +171,7 @@ export default async function KnowledgePage() {
       {done.length === 0 ? (
         <Empty>No entries have completed review yet.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Entry</th><th>Type</th><th>Contributor</th><th>Outcome</th></tr></thead>
           <tbody>
             {done.map((e) => (
@@ -182,7 +183,7 @@ export default async function KnowledgePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
 
       <h2>Peer review coaching</h2>
@@ -198,7 +199,7 @@ export default async function KnowledgePage() {
         fields={reviewFields}
       />
 
-      <table className="compact">
+      <FilterTable className="compact">
         <thead>
           <tr><th>Standard</th><th className="num">Reviews (90 days)</th><th className="num">Authors</th><th></th></tr>
         </thead>
@@ -212,7 +213,7 @@ export default async function KnowledgePage() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </FilterTable>
       {teachNext.length > 0 && (
         <p className="note">
           {teachNext.map((t) => t.label).join(", ")} came up for three or more people in 90 days.
@@ -225,7 +226,7 @@ export default async function KnowledgePage() {
         <Empty>No reviews logged yet.</Empty>
       ) : (
         <div className="scroll-x">
-          <table>
+          <FilterTable>
             <thead>
               <tr><th>Author</th><th>Reviewer</th><th>Reviewed</th><th>Coached on</th><th>Note</th><th>Followed up</th></tr>
             </thead>
@@ -253,7 +254,7 @@ export default async function KnowledgePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         </div>
       )}
 
@@ -264,7 +265,7 @@ export default async function KnowledgePage() {
           and career progression all belong here.
         </Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead><tr><th>Document</th><th>Category</th><th>Version</th><th>Owner</th><th>Updated</th></tr></thead>
           <tbody>
             {docs.map((d) => (
@@ -277,7 +278,7 @@ export default async function KnowledgePage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
     </>
   );

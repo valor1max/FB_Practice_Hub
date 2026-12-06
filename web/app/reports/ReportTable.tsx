@@ -8,6 +8,7 @@
 
 import type { ReportResult, FieldKind } from "@/lib/api";
 import { shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 const NUMERIC: FieldKind[] = ["int", "number", "money", "percent"];
 
@@ -34,7 +35,7 @@ export default function ReportTable({ result }: { result: ReportResult }) {
   return (
     <>
       <div className="scroll-x">
-        <table className="report-table">
+        <FilterTable className="report-table">
           <thead>
             <tr>
               {result.columns.map((c) => (
@@ -56,7 +57,7 @@ export default function ReportTable({ result }: { result: ReportResult }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       </div>
       <p className="note">
         {result.rows.length.toLocaleString()} row{result.rows.length === 1 ? "" : "s"}

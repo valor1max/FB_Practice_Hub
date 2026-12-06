@@ -13,6 +13,7 @@ import { fetchEvents, fetchCadence, fetchPeople, fetchCatalog, fetchTopics, type
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 import QuickForm, { type Field } from "../QuickForm";
 import { addEvent, recordAttendance } from "./actions";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export default async function CulturePage() {
         blurb="Tech talks, cert study groups and open office hours: the shared learning that keeps people growing between 1:1s."
       />
 
-      <table className="compact">
+      <FilterTable className="compact">
         <thead>
           <tr>
             <th>Rhythm</th><th className="num">Held (90 days)</th><th>Last</th><th>Next</th>
@@ -91,7 +92,7 @@ export default async function CulturePage() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </FilterTable>
 
       <QuickForm
         trigger="Put something on the calendar"
@@ -127,7 +128,7 @@ function EventTable({
 }) {
   return (
     <div className="scroll-x">
-      <table>
+      <FilterTable>
         <thead>
           <tr><th>Date</th><th>Kind</th><th>Title</th><th>Host</th><th>Who came</th><th></th></tr>
         </thead>
@@ -159,7 +160,7 @@ function EventTable({
             </tr>
           ))}
         </tbody>
-      </table>
+      </FilterTable>
     </div>
   );
 }

@@ -15,6 +15,7 @@
 // * The try/catch renders a usable failure state naming the actual problem
 //   (usually: API not running). Error states are directions, not apologies.
 import { fetchDashboard, fetchPeople, type AttentionItem } from "@/lib/api";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic"; // ops console: always render fresh
 
@@ -67,7 +68,7 @@ export default async function Page() {
         </section>
 
         <h2>Roster</h2>
-        <table>
+        <FilterTable>
           <thead>
             <tr><th>Name</th><th>Title</th><th>Seniority</th><th>Email</th></tr>
           </thead>
@@ -81,7 +82,7 @@ export default async function Page() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       </>
     );
   } catch (e) {

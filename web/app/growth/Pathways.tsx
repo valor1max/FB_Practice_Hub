@@ -16,6 +16,7 @@ import type { Pathway, PathwayProgress, TrainingTopic } from "@/lib/api";
 import { Empty, Tag, shortDate } from "@/lib/ui";
 import QuickForm from "../QuickForm";
 import { enrollPathway, addTopic, setTopicStatus } from "./actions";
+import FilterTable from "@/app/FilterTable";
 
 type Opt = { value: string; label: string };
 
@@ -103,7 +104,7 @@ export function PathwaysSection({
                 {travellers.length === 0 ? (
                   <p className="muted"><small>No one on this path in this view yet.</small></p>
                 ) : (
-                  <table className="compact">
+                  <FilterTable className="compact">
                     <tbody>
                       {travellers.map((t) => (
                         <tr key={t.id}>
@@ -120,7 +121,7 @@ export function PathwaysSection({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </FilterTable>
                 )}
               </section>
             );
@@ -166,7 +167,7 @@ export function TrainingPlan({ topics }: { topics: TrainingTopic[] }) {
       {topics.length === 0 ? (
         <Empty>No topics yet.</Empty>
       ) : (
-        <table>
+        <FilterTable>
           <thead>
             <tr><th>Topic</th><th>From</th><th>Status</th><th>Date</th><th className="num">Talks</th><th></th></tr>
           </thead>
@@ -195,7 +196,7 @@ export function TrainingPlan({ topics }: { topics: TrainingTopic[] }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FilterTable>
       )}
     </>
   );

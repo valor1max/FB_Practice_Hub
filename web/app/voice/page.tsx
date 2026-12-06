@@ -12,6 +12,7 @@ import { fetchIdeas, fetchGigs, fetchPeople } from "@/lib/api";
 import QuickForm from "../QuickForm";
 import { respondToIdea, submitIdea, postGig } from "./actions";
 import { PageHead, LoadError, Empty, Tag } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function VoicePage() {
         {waiting.length === 0 ? (
           <Empty>Nothing is waiting. Every idea submitted has had an answer.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Idea</th>
@@ -111,14 +112,14 @@ export default async function VoicePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Answered</h2>
         {answered.length === 0 ? (
           <Empty>No answered ideas yet.</Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Idea</th>
@@ -147,7 +148,7 @@ export default async function VoicePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
 
         <h2>Gig board</h2>
@@ -157,7 +158,7 @@ export default async function VoicePage() {
             skills outside their current project.
           </Empty>
         ) : (
-          <table>
+          <FilterTable>
             <thead>
               <tr>
                 <th>Work</th>
@@ -191,7 +192,7 @@ export default async function VoicePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FilterTable>
         )}
       </>
     );

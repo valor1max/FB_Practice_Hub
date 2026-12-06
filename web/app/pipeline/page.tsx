@@ -17,6 +17,7 @@ import { fetchOpportunities, fetchClawouts, fetchOutlook, type OutlookCell } fro
 import QuickForm from "../QuickForm";
 import { addOpportunity } from "./actions";
 import { PageHead, LoadError, Empty, Tag, money, shortDate } from "@/lib/ui";
+import FilterTable from "@/app/FilterTable";
 
 export const dynamic = "force-dynamic";
 
@@ -92,7 +93,7 @@ export default async function PipelinePage() {
           </Empty>
         ) : (
           <>
-            <table>
+            <FilterTable>
               <thead>
                 <tr>
                   <th>Opportunity</th>
@@ -118,7 +119,7 @@ export default async function PipelinePage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
             <p className="note">
               Work on a vehicle the practice already holds, with a rebid window inside
               the 12–18 month capture horizon.
@@ -134,7 +135,7 @@ export default async function PipelinePage() {
           </Empty>
         ) : (
           <div className="scroll-x">
-            <table>
+            <FilterTable>
               <thead>
                 <tr>
                   <th>Opportunity</th>
@@ -184,7 +185,7 @@ export default async function PipelinePage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FilterTable>
           </div>
         )}
         <p className="note">
@@ -201,7 +202,7 @@ export default async function PipelinePage() {
         ) : (
           <>
             <div className="scroll-x">
-              <table className="outlook">
+              <FilterTable className="outlook">
                 <thead>
                   <tr>
                     <th>Practitioner</th>
@@ -240,7 +241,7 @@ export default async function PipelinePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </FilterTable>
             </div>
             <p className="note">
               Expected load per month: booked project work plus pursuit work,
