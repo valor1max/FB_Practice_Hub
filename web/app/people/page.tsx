@@ -19,6 +19,7 @@
 
 // Import order note: the `@/` alias means "from the web/ root" — configured
 // by create-next-app in tsconfig.json. It avoids ../../../ import chains.
+import Link from "next/link";
 import { fetchPeople, type Person } from "@/lib/api";
 import AddPersonForm from "./AddPersonForm";
 
@@ -104,7 +105,7 @@ export default async function PeoplePage() {
                 classic mistake (it breaks when rows are added or sorted). */}
             {people.map((p) => (
               <tr key={p.id}>
-                <td>{p.full_name}</td>
+                <td><Link href={`/people/${p.id}`}>{p.full_name}</Link></td>
                 {/* `||` supplies a fallback for empty strings: the API
                     defaults title to "", and a bare empty cell looks broken. */}
                 <td>{p.title || "—"}</td>

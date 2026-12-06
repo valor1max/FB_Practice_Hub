@@ -1,0 +1,423 @@
+// ============================================================================
+// web/app/reports/ReportBuilder.tsx — build, run, save and export a report.
+// ============================================================================
+"use client";
+// Everything the builder offers comes from the API's /catalog: the data
+// components this user may read, their fields, and which comparisons and
+// summaries each kind of field allows. The builder never invents a field or
+// an operator, so whatever it sends, the Rust engine will accept — and if a
+// rule ever drifts, the engine's error message is shown verbatim.
+//
+// The builder holds a ReportSpec and nothing else of substance. "Run" sends
+// it to a server action; "Download CSV" posts it to /reports/export; "Save"
+// stores it. The same spec drives all three.
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import type { ReportCatalog, ReportResult, ReportSpec, ReportSource, ValueShape } from "@/lib/api";
+import ReportTable from "./ReportTable";
+import { runReport, saveReport } from "./actions";
+
+const AGG_LABEL: Record<string, string> = {
+  count: "Count of rows",
+  count_distinct: "Distinct values of",
+  sum: "Total of",
+  avg: "Average of",
+  min: "Lowest / earliest",
+  max: "Highest / latest",
+};
+
+/** Column headings for measures: must match agg_label() in engine.rs. */
+const OUT_LABEL: Record<string, string> = {
+  count: "Count",
+  count_distinct: "Distinct",
+  sum: "Total",
+  avg: "Average",
+  min: "Earliest/lowest",
+  max: "Latest/highest",
+};
+
+/** Output column keys and labels, mirroring engine.rs, so sorting can name them. */
+function outputColumns(spec: ReportSpec, src: ReportSource | undefined) {
+  if (!src) return [];
+  const label = (k: string) => src.fields.find((f) => f.key === k)?.label ?? k;
+  const summary = spec.group_by.length > 0 || spec.measures.length > 0;
+  if (!summary) {
+    const cols = spec.columns.length ? spec.columns : src.default_columns;
+    return cols.map((k) => ({ key: k, label: label(k) }));
+  }
+  const measures = spec.measures.length ? spec.measures : [{ agg: "count", field: "" }];
+  return [
+    ...spec.group_by.map((k) => ({ key: k, label: label(k) })),
+    ...measures.map((m) =>
+      m.agg === "count"
+        ? { key: "count", label: "Count" }
+        : { key: `${m.agg}__${m.field}`, label: `${OUT_LABEL[m.agg]} ${label(m.field).toLowerCase()}` },
+    ),
+  ];
+}
+
+function blankSpec(src: ReportSource): ReportSpec {
+  return {
+    source: src.key,
+    columns: [...src.default_columns],
+    filters: [],
+    group_by: [],
+    measures: [],
+    sort: [],
+    limit: 500,
+  };
+}
+
+/** An ordered pick-list: add from a dropdown, reorder, remove. */
+function FieldPicker({
+  src, chosen, onChange, max, addLabel,
+}: {
+  src: ReportSource;
+  chosen: string[];
+  onChange: (next: string[]) => void;
+  max: number;
+  addLabel: string;
+}) {
+  const remaining = src.fields.filter((f) => !chosen.includes(f.key));
+  const label = (k: string) => src.fields.find((f) => f.key === k)?.label ?? k;
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...chosen];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    onChange(next);
+  };
+  return (
+    <div className="picker">
+      {chosen.length > 0 && (
+        <ol className="chips">
+          {chosen.map((k, i) => (
+            <li key={k} className="chip">
+              <span>{label(k)}</span>
+              <button type="button" aria-label={`Move ${label(k)} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+              <button type="button" aria-label={`Move ${label(k)} later`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>↓</button>
+              <button type="button" aria-label={`Remove ${label(k)}`} onClick={() => onChange(chosen.filter((x) => x !== k))}>×</button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {chosen.length < max && remaining.length > 0 && (
+        <select
+          aria-label={addLabel}
+          value=""
+          onChange={(e) => e.target.value && onChange([...chosen, e.target.value])}
+        >
+          <option value="">{addLabel}…</option>
+          {remaining.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+export default function ReportBuilder({
+  catalog,
+  initial,
+}: {
+  catalog: ReportCatalog;
+  initial?: { id: string; name: string; description: string; spec: ReportSpec };
+}) {
+  const router = useRouter();
+  const first = catalog.sources[0];
+  const [spec, setSpec] = useState<ReportSpec>(initial?.spec ?? blankSpec(first));
+  const [summary, setSummary] = useState(
+    (initial?.spec.group_by.length ?? 0) > 0 || (initial?.spec.measures.length ?? 0) > 0,
+  );
+  const [name, setName] = useState(initial?.name ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [result, setResult] = useState<ReportResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | "run" | "csv" | "save">(null);
+
+  const src = catalog.sources.find((s) => s.key === spec.source);
+  // No useMemo: the React Compiler memoizes these; manual memo here only
+  // blocked it (lint: preserve-manual-memoization).
+  const kindInfo = new Map(catalog.kinds.map((k) => [k.kind, k]));
+  const field = (k: string) => src?.fields.find((f) => f.key === k);
+
+  // The spec actually sent: list mode drops grouping, summary mode drops
+  // columns, and sorts that no longer name an output column are dropped.
+  const effective: ReportSpec = (() => {
+    const base = summary
+      ? { ...spec, columns: [], measures: spec.measures.length || spec.group_by.length ? spec.measures : [{ agg: "count", field: "" }] }
+      : { ...spec, group_by: [], measures: [] };
+    const keys = outputColumns(base, src).map((c) => c.key);
+    return { ...base, sort: base.sort.filter((s) => keys.includes(s.key)) };
+  })();
+  const outCols = outputColumns(effective, src);
+
+  const update = (patch: Partial<ReportSpec>) => {
+    setSpec((s) => ({ ...s, ...patch }));
+    setResult(null);
+  };
+
+  if (!src) {
+    return <div className="error-note">Your roles don&apos;t give access to any report components.</div>;
+  }
+
+  async function run() {
+    setBusy("run");
+    setError(null);
+    try {
+      const r = await runReport(effective);
+      if (r.ok) setResult(r.data);
+      else { setResult(null); setError(r.error); }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function downloadCsv() {
+    setBusy("csv");
+    setError(null);
+    try {
+      const res = await fetch("/reports/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(effective),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(j.error ?? `Export failed (${res.status})`);
+        return;
+      }
+      const blob = await res.blob();
+      const match = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = match?.[1] ?? "report.csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save(asNew: boolean) {
+    if (!name.trim()) {
+      setError("Name the report before saving it.");
+      return;
+    }
+    setBusy("save");
+    setError(null);
+    try {
+      const r = await saveReport(asNew ? null : initial?.id ?? null, name, description, effective);
+      if (r.ok) router.push(`/reports/${r.data.id}`);
+      else setError(r.error);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <div className="builder panel">
+        <section>
+          <h3>1. Data</h3>
+          <select
+            aria-label="Data component"
+            value={spec.source}
+            onChange={(e) => {
+              const next = catalog.sources.find((s) => s.key === e.target.value);
+              if (next) { setSpec(blankSpec(next)); setResult(null); }
+            }}
+          >
+            {catalog.sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
+          <p className="muted">{src.description}</p>
+        </section>
+
+        <section>
+          <h3>2. Shape</h3>
+          <div className="segmented" role="radiogroup" aria-label="Report shape">
+            <label><input type="radio" checked={!summary} onChange={() => { setSummary(false); setResult(null); }} /> List rows</label>
+            <label><input type="radio" checked={summary} onChange={() => { setSummary(true); setResult(null); }} /> Summarize (group and total)</label>
+          </div>
+          {!summary ? (
+            <>
+              <p className="muted">Columns, in order:</p>
+              <FieldPicker src={src} chosen={spec.columns} max={40} addLabel="Add a column"
+                onChange={(columns) => update({ columns })} />
+            </>
+          ) : (
+            <>
+              <p className="muted">Group rows by:</p>
+              <FieldPicker src={src} chosen={spec.group_by} max={4} addLabel="Add a grouping"
+                onChange={(group_by) => update({ group_by })} />
+              <p className="muted">And calculate:</p>
+              {(spec.measures.length ? spec.measures : [{ agg: "count", field: "" }]).map((m, i) => (
+                <div className="row-edit" key={i}>
+                  <select
+                    aria-label="Calculation"
+                    value={m.agg}
+                    onChange={(e) => {
+                      const ms = spec.measures.length ? [...spec.measures] : [{ agg: "count", field: "" }];
+                      const agg = e.target.value;
+                      const ok = src.fields.filter((f) => kindInfo.get(f.kind)?.aggs.includes(agg));
+                      ms[i] = { agg, field: agg === "count" ? "" : ok.some((f) => f.key === m.field) ? m.field : ok[0]?.key ?? "" };
+                      update({ measures: ms });
+                    }}
+                  >
+                    {Object.entries(AGG_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                  {m.agg !== "count" && (
+                    <select
+                      aria-label="Field to calculate"
+                      value={m.field}
+                      onChange={(e) => {
+                        const ms = [...spec.measures];
+                        ms[i] = { ...m, field: e.target.value };
+                        update({ measures: ms });
+                      }}
+                    >
+                      {src.fields
+                        .filter((f) => kindInfo.get(f.kind)?.aggs.includes(m.agg))
+                        .map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                    </select>
+                  )}
+                  {spec.measures.length > 1 && (
+                    <button type="button" className="btn quiet" aria-label="Remove calculation"
+                      onClick={() => update({ measures: spec.measures.filter((_, j) => j !== i) })}>×</button>
+                  )}
+                </div>
+              ))}
+              {spec.measures.length < 10 && (
+                <button type="button" className="btn quiet"
+                  onClick={() => update({
+                    measures: [...(spec.measures.length ? spec.measures : [{ agg: "count", field: "" }]), { agg: "count", field: "" }],
+                  })}>
+                  + Add a calculation
+                </button>
+              )}
+            </>
+          )}
+        </section>
+
+        <section>
+          <h3>3. Filters</h3>
+          {spec.filters.length === 0 && <p className="muted">No filters: every row in the component.</p>}
+          {spec.filters.map((flt, i) => {
+            const f = field(flt.field);
+            const ops = f ? kindInfo.get(f.kind)?.ops ?? [] : [];
+            const shape: ValueShape = ops.find((o) => o.op === flt.op)?.value ?? "none";
+            const set = (patch: Partial<typeof flt>) => {
+              const fs = [...spec.filters];
+              fs[i] = { ...flt, ...patch };
+              update({ filters: fs });
+            };
+            return (
+              <div className="row-edit" key={i}>
+                <select aria-label="Filter field" value={flt.field}
+                  onChange={(e) => {
+                    const nf = field(e.target.value);
+                    const first = nf ? kindInfo.get(nf.kind)?.ops[0]?.op ?? "eq" : "eq";
+                    set({ field: e.target.value, op: first, value: null });
+                  }}>
+                  {src.fields.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                </select>
+                <select aria-label="Comparison" value={flt.op} onChange={(e) => set({ op: e.target.value })}>
+                  {ops.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
+                </select>
+                {shape !== "none" && (
+                  <input
+                    aria-label="Filter value"
+                    type={shape === "date" ? "date" : shape === "number" || shape === "days" ? "number" : "text"}
+                    placeholder={shape === "text_list" ? "value, value, value" : shape === "days" ? "days" : ""}
+                    min={shape === "days" ? 0 : undefined}
+                    value={flt.value === null ? "" : String(flt.value)}
+                    onChange={(e) => set({ value: e.target.value })}
+                  />
+                )}
+                <button type="button" className="btn quiet" aria-label="Remove filter"
+                  onClick={() => update({ filters: spec.filters.filter((_, j) => j !== i) })}>×</button>
+              </div>
+            );
+          })}
+          {spec.filters.length < 20 && (
+            <button type="button" className="btn quiet"
+              onClick={() => {
+                const f = src.fields[0];
+                update({ filters: [...spec.filters, { field: f.key, op: kindInfo.get(f.kind)?.ops[0]?.op ?? "eq", value: null }] });
+              }}>
+              + Add a filter
+            </button>
+          )}
+        </section>
+
+        <section>
+          <h3>4. Order</h3>
+          <div className="row-edit">
+            <select
+              aria-label="Sort by"
+              value={effective.sort[0]?.key ?? ""}
+              onChange={(e) => update({ sort: e.target.value ? [{ key: e.target.value, desc: effective.sort[0]?.desc ?? false }] : [] })}
+            >
+              <option value="">First column</option>
+              {outCols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+            <select
+              aria-label="Sort direction"
+              value={effective.sort[0]?.desc ? "desc" : "asc"}
+              disabled={!effective.sort[0]}
+              onChange={(e) => update({ sort: [{ key: effective.sort[0].key, desc: e.target.value === "desc" }] })}
+            >
+              <option value="asc">Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+            <label className="inline">
+              Row limit{" "}
+              <input type="number" min={1} max={5000} value={spec.limit ?? 500}
+                onChange={(e) => update({ limit: e.target.value ? Number(e.target.value) : null })} />
+            </label>
+          </div>
+        </section>
+
+        <div className="actions">
+          <button className="btn" type="button" disabled={busy !== null} onClick={run}>
+            {busy === "run" ? "Running…" : "Run report"}
+          </button>
+          <button className="btn quiet" type="button" disabled={busy !== null} onClick={downloadCsv}>
+            {busy === "csv" ? "Preparing…" : "Download CSV"}
+          </button>
+        </div>
+        {error && <p className="field-error">{error}</p>}
+      </div>
+
+      <div className="panel save-panel">
+        <h3>Save</h3>
+        <div className="fields">
+          <div className="field">
+            <label htmlFor="rb-name">Name</label>
+            <input id="rb-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Pursuits recompeting this year" />
+          </div>
+          <div className="field">
+            <label htmlFor="rb-desc">Description <span className="muted">(optional)</span></label>
+            <input id="rb-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+        </div>
+        <div className="actions">
+          <button className="btn" type="button" disabled={busy !== null} onClick={() => save(false)}>
+            {busy === "save" ? "Saving…" : initial ? "Save changes" : "Save report"}
+          </button>
+          {initial && (
+            <button className="btn quiet" type="button" disabled={busy !== null} onClick={() => save(true)}>
+              Save as a new report
+            </button>
+          )}
+        </div>
+        <p className="note">Saved reports are shared: anyone who can open Reports sees the list, and each run uses the reader&apos;s own access and practice.</p>
+      </div>
+
+      {result && (
+        <>
+          <h2>Result</h2>
+          <ReportTable result={result} />
+        </>
+      )}
+    </>
+  );
+}

@@ -7,7 +7,12 @@
 // the side, skills across the top. Turning one into the other in the client
 // is a skill worth having — it comes up constantly with tabular data.
 
-import { fetchMatrix, fetchSpof, fetchSuggestions, fetchCheckIns, fetchPeople, fetchSkills, type MatrixCell } from "@/lib/api";
+import {
+  fetchMatrix, fetchSpof, fetchSuggestions, fetchCheckIns, fetchPeople, fetchSkills,
+  fetchPathways, fetchProgress, fetchTopics, type MatrixCell,
+} from "@/lib/api";
+import Link from "next/link";
+import { PathwaysSection, TrainingPlan } from "./Pathways";
 import QuickForm from "../QuickForm";
 import { setCompetency, logCheckIn } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
@@ -52,13 +57,16 @@ function pivot(cells: MatrixCell[]) {
 
 export default async function GrowthPage() {
   try {
-    const [cells, spof, suggestions, checkIns, roster, allSkills] = await Promise.all([
+    const [cells, spof, suggestions, checkIns, roster, allSkills, pathways, progress, topics] = await Promise.all([
       fetchMatrix(),
       fetchSpof(),
       fetchSuggestions(),
       fetchCheckIns(),
       fetchPeople(),
       fetchSkills(),
+      fetchPathways(),
+      fetchProgress(),
+      fetchTopics(),
     ]);
     // `people`/`skills` are already the pivot's names below, so the form
     // lists get their own: every active person and every skill, not just
@@ -242,7 +250,7 @@ export default async function GrowthPage() {
                 // so the index is the honest key here. It's safe because
                 // this list is never reordered or filtered client-side.
                 <tr key={`${s.person_id}-${s.cert}-${i}`}>
-                  <td>{s.full_name}</td>
+                  <td><Link href={`/people/${s.person_id}`}>{s.full_name}</Link></td>
                   <td>
                     {s.vendor} {s.cert}
                   </td>
@@ -255,6 +263,9 @@ export default async function GrowthPage() {
             </tbody>
           </table>
         )}
+
+        <PathwaysSection pathways={pathways} progress={progress} personOptions={personOptions} />
+        <TrainingPlan topics={topics} />
       </>
     );
   } catch (e) {

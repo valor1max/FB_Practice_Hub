@@ -25,12 +25,23 @@ mod auth;
 mod config;
 mod db;
 mod error;
+mod reports;
 mod routes;
 
 use std::sync::Arc;
 
-use axum::Router;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use std::time::Duration;
+
+use axum::{
+    http::{header, HeaderName, HeaderValue, Method},
+    Router,
+};
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    limit::RequestBodyLimitLayer,
+    timeout::TimeoutLayer,
+    trace::TraceLayer,
+};
 
 /// Shared application state, handed to every handler via axum's `State`
 /// extractor.
@@ -123,11 +134,22 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/creds", routes::creds::router())
         .nest("/api/practices", routes::practices::router())
         .nest("/api/knowledge", routes::knowledge::router())
+        .nest("/api/reports", routes::reports::router())
+        .nest("/api/profile", routes::profile::router())
+        .nest("/api/culture", routes::culture::router())
+        // Layers wrap everything added ABOVE them; the last one added runs
+        // first. Read bottom-up: CORS answers preflights, then the trace span
+        // opens, then the timeout clock starts, then the body limit applies.
+        //
+        // 1 MiB is generous for JSON forms and report specs; an upload path
+        // (proposal storage) would get its own, larger limit on its own route.
+        .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        // A handler that hasn't answered in 30s gets a 408 instead of holding
+        // a pool connection forever. (The report engine also sets a 10s
+        // statement_timeout in Postgres; this is the outer backstop.)
+        .layer(TimeoutLayer::new(Duration::from_secs(30)))
         .layer(TraceLayer::new_for_http())
-        // Dev-friendly CORS so the Next.js dev server (localhost:3000) can
-        // call the API (localhost:8080). Tighten to explicit origins before
-        // anything sensitive goes in.
-        .layer(CorsLayer::permissive())
+        .layer(cors(&config.cors_origins))
         .with_state(state);
 
     // ------------------------------------------------------------------
@@ -137,6 +159,50 @@ async fn main() -> anyhow::Result<()> {
     let addr = format!("0.0.0.0:{}", config.port);
     tracing::info!(%addr, "practiceops-api listening");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    axum::serve(listener, app).await?;
+    // Graceful shutdown: on SIGTERM (Kubernetes rolling update, `docker
+    // stop`) or Ctrl-C, stop accepting connections and let in-flight requests
+    // finish. Without this a rollout cuts requests off mid-transaction.
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    tracing::info!("practiceops-api stopped");
     Ok(())
+}
+
+/// Explicit origins only. The console calls the API server-side (no CORS
+/// needed at all); this exists for browser tools pointed straight at the API.
+/// CORS_ORIGINS="" (the default) allows no cross-origin browser calls.
+fn cors(origins: &[String]) -> CorsLayer {
+    let list: Vec<HeaderValue> = origins.iter().filter_map(|o| o.parse().ok()).collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(list))
+        .allow_methods([Method::GET, Method::POST, Method::PATCH])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            HeaderName::from_static("x-dev-user"),
+            HeaderName::from_static("x-dev-roles"),
+            HeaderName::from_static("x-practice"),
+        ])
+}
+
+/// Resolves on Ctrl-C, or on SIGTERM where signals exist (not Windows).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c().await.expect("install Ctrl-C handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("shutdown signal received; draining in-flight requests");
 }

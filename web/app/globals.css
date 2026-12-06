@@ -290,3 +290,94 @@ tr:last-child td { border-bottom: none; }
   :root:not([data-theme="light"]) .theme-toggle .to-dark  { display: none; }
   :root:not([data-theme="light"]) .theme-toggle .to-light { display: inline; }
 }
+
+/* ---- pursuit page ------------------------------------------------------ */
+.crumb { margin: 0 0 6px; font-size: 14px; }
+/* Key facts as a compact grid of label/value pairs: scannable at a glance,
+   and it wraps instead of becoming one long line. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px 20px;
+  margin: 0 0 6px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-weight: 600; }
+/* Free text keeps its line breaks. */
+.notes-block, .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-block {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 14px 16px; margin-bottom: 8px; max-width: 72ch;
+}
+.comments { list-style: none; padding: 0; margin: 8px 0 0; max-width: 72ch; }
+.comments li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.comments li:last-child { border-bottom: none; }
+.comment-head { font-size: 14px; margin-bottom: 4px; }
+/* Released links stay visible (history) but step back. */
+tr.released td { color: var(--muted); }
+
+/* ---- report builder ------------------------------------------------------ */
+.builder { max-width: 820px; }
+.builder section { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.builder h3, .save-panel h3 { font-size: 14px; margin: 0 0 8px; }
+.builder p { margin: 6px 0; font-size: 14px; }
+.builder select, .builder input[type="text"], .builder input[type="number"], .builder input[type="date"] {
+  font: inherit; font-size: 14px; padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--paper); color: var(--ink);
+}
+.builder input[type="number"] { width: 7em; }
+.segmented { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 6px; font-size: 14px; }
+.segmented label, label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.row-edit { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.row-edit .btn.quiet { padding: 4px 10px; }
+.picker { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px 4px 2px 10px; border-radius: 14px;
+  background: var(--paper); border: 1px solid var(--line); font-size: 13px;
+}
+.chip span { margin-right: 4px; }
+.chip button {
+  font: inherit; font-size: 12px; line-height: 1; padding: 3px 5px;
+  border: none; background: none; color: var(--muted); cursor: pointer; border-radius: 3px;
+}
+.chip button:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
+.chip button:disabled { opacity: .3; cursor: default; }
+.save-panel { max-width: 820px; }
+.save-panel .note { margin-top: 10px; }
+.report-actions { margin: 4px 0 18px; align-items: center; flex-wrap: wrap; }
+.report-actions a.btn:hover { text-decoration: none; }
+a.btn { display: inline-block; }
+a.btn:hover { text-decoration: none; }
+.confirm { font-size: 14px; color: var(--muted); }
+
+/* Outlook grid: names on one line; months stay narrow. */
+.outlook td:first-child { white-space: nowrap; }
+
+/* ---- Pathways (Growth page and profiles) ---- */
+.pathways {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 12px 0 8px;
+}
+.pathway {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.pathway h3 { margin: 0 0 4px; font-size: 16px; }
+.pathway > p { margin: 0 0 8px; font-size: 13px; }
+.pathway .steps { margin: 0 0 10px; padding-left: 20px; }
+.pathway .steps li { margin: 6px 0; }
+.pathway .steps li.done strong { color: var(--green); }
+.pathway table.compact { margin: 0; }
+table.compact td, table.compact th { padding-top: 4px; padding-bottom: 4px; }
+.btn.small { padding: 3px 10px; font-size: 13px; }

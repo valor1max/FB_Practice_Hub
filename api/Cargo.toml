@@ -42,12 +42,13 @@ sqlx = { version = "0.7", default-features = false, features = [
     "chrono",                # map timestamptz/date <-> chrono types
     "migrate",               # embedded migrations: sqlx::migrate!()
     "macros",                # FromRow derive + migrate!/query! macros
+    "json",                  # jsonb <-> serde types (saved report specs)
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["serde", "v4"] }
 chrono = { version = "0.4", features = ["serde"] }
-tower-http = { version = "0.5", features = ["trace", "cors"] }
+tower-http = { version = "0.5", features = ["trace", "cors", "timeout", "limit"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "1"

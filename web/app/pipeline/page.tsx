@@ -12,7 +12,8 @@
 // policies, and the schema physically refuses anything not marked
 // unclassified. Boundaries are easier to hold when they're structural.
 
-import { fetchOpportunities, fetchClawouts } from "@/lib/api";
+import Link from "next/link";
+import { fetchOpportunities, fetchClawouts, fetchOutlook, type OutlookCell } from "@/lib/api";
 import QuickForm from "../QuickForm";
 import { addOpportunity } from "./actions";
 import { PageHead, LoadError, Empty, Tag, money, shortDate } from "@/lib/ui";
@@ -27,9 +28,33 @@ function stageTone(stage: string): "green" | "amber" | "neutral" {
   return "neutral";
 }
 
+/** "2027-01-01" -> "Jan '27"; the current year's months drop the year. */
+function monthLabel(iso: string): string {
+  const [y, m] = iso.split("-");
+  const name = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m) - 1];
+  return y === String(new Date().getFullYear()) ? name : `${name} '${y.slice(2)}`;
+}
+
+/** Pivot the API's flat person x month cells into one row per person. */
+function pivot(cells: OutlookCell[]) {
+  const months = [...new Set(cells.map((c) => c.month))].sort();
+  const people = new Map<string, { name: string; cells: Map<string, OutlookCell> }>();
+  for (const c of cells) {
+    const p = people.get(c.person_id) ?? { name: c.full_name, cells: new Map() };
+    p.cells.set(c.month, c);
+    people.set(c.person_id, p);
+  }
+  return { months, people: [...people.values()] };
+}
+
 export default async function PipelinePage() {
   try {
-    const [opps, clawouts] = await Promise.all([fetchOpportunities(), fetchClawouts()]);
+    const [opps, clawouts, outlook] = await Promise.all([
+      fetchOpportunities(),
+      fetchClawouts(),
+      fetchOutlook(12),
+    ]);
+    const grid = pivot(outlook);
 
     return (
       <>
@@ -119,13 +144,15 @@ export default async function PipelinePage() {
                   <th>pWin</th>
                   <th>Value</th>
                   <th>Threats</th>
+                  <th>Staffed</th>
                 </tr>
               </thead>
               <tbody>
                 {opps.map((o) => (
                   <tr key={o.id}>
                     <td>
-                      {o.name}
+                      {/* The name opens the pursuit: edit, notes, comments, staffing. */}
+                      <Link href={`/pipeline/${o.id}`}>{o.name}</Link>
                       {/* On-vehicle status is the single most actionable fact
                           about a pursuit, so it travels with the name rather
                           than hiding in its own column. */}
@@ -153,6 +180,7 @@ export default async function PipelinePage() {
                         "—"
                       )}
                     </td>
+                    <td className="num">{o.staffed > 0 ? o.staffed : <span className="muted">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -160,8 +188,68 @@ export default async function PipelinePage() {
           </div>
         )}
         <p className="note">
-          Threats counts competitors flagged high or incumbent.
+          Threats counts competitors flagged high or incumbent. Staffed counts
+          practitioners linked to the pursuit; open a pursuit to link people.
         </p>
+
+        <h2>Staffing outlook</h2>
+        {grid.people.length === 0 ? (
+          <Empty>
+            No one is linked to a live pursuit yet. Open a pursuit and link the
+            practitioners you&apos;d bid, and their load shows here month by month.
+          </Empty>
+        ) : (
+          <>
+            <div className="scroll-x">
+              <table className="outlook">
+                <thead>
+                  <tr>
+                    <th>Practitioner</th>
+                    {grid.months.map((m) => (
+                      <th key={m} className="num">{monthLabel(m)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {grid.people.map((p) => (
+                    <tr key={p.name}>
+                      <td>{p.name}</td>
+                      {grid.months.map((m) => {
+                        const c = p.cells.get(m);
+                        if (!c) return <td key={m} />;
+                        const expected = Math.round(c.assigned_pct + c.expected_pursuit_pct);
+                        const ifAllWin = c.assigned_pct + c.pursuit_pct;
+                        // The tooltip carries the breakdown; the cell carries
+                        // the one number that matters: expected load.
+                        const detail =
+                          `Booked ${c.assigned_pct}% + pursuits ${Math.round(c.expected_pursuit_pct)}% expected` +
+                          ` (${ifAllWin}% if every pursuit is won)` +
+                          (c.pursuits ? `\n${c.pursuits}` : "");
+                        return (
+                          <td key={m} className="num" title={detail}>
+                            {expected > 100 ? (
+                              <Tag tone="red">{expected}%</Tag>
+                            ) : c.pursuit_pct > 0 ? (
+                              <strong>{expected}%</strong>
+                            ) : (
+                              <span className="muted">{expected}%</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="note">
+              Expected load per month: booked project work plus pursuit work,
+              with delivery seats weighted by pWin (capture and proposal effort
+              counts in full). Bold months include pursuit work; red is over
+              100%. Hover a month for the breakdown. Follows the practice switcher.
+            </p>
+          </>
+        )}
       </>
     );
   } catch (e) {

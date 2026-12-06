@@ -66,7 +66,7 @@ async function get<T>(path: string): Promise<T> {
 
 // ---- Types mirroring api/src/routes/dashboard.rs ----
 export interface AttentionItem {
-  kind: "cert_expired" | "cert_expiring" | "spof" | "idea_unanswered" | "coverage_gap";
+  kind: "cert_expired" | "cert_expiring" | "spof" | "idea_unanswered" | "coverage_gap" | "one_on_one_overdue";
   severity: "red" | "amber";
   title: string;
   detail: string;
@@ -115,16 +115,21 @@ export interface PtoEntry {
 }
 export interface CoverageGap {
   project: string; day: string; present: number; assigned: number;
+  /** Which rule fired (migration 0012): plain PTO, a CR window, or a CR window on a day off. */
+  reason: "pto" | "change_window" | "change_window_on_day_off";
+  window_name: string; gap_days: number;
 }
 export interface DemandRow {
   id: string; project: string; skill: string; min_level: number;
   needed_from: string; needed_to: string | null;
-  allocation_pct: number; clearance_required: string; candidates: number;
+  allocation_pct: number; clearance_required: string; required_cert: string | null;
+  candidates: number;
 }
 export interface StaffingMatch {
   demand_id: string; project: string; skill: string; min_level: number;
   clearance_required: string; person_id: string; full_name: string;
   skill_level: number; allocated_pct: number;
+  required_cert: string | null; needed_pct: number; fits: boolean;
 }
 export interface SlotStatus {
   project_id: string; project: string; filled_slots: number; open_slots: number;
@@ -203,6 +208,69 @@ export interface Opportunity {
   current_prime: string; recompete_on: string | null; est_value: number | null;
   pwin_pct: number | null; stage: string; on_vehicle: boolean;
   serious_competitors: number;
+  /** People linked to the pursuit and not released. */
+  staffed: number;
+}
+export interface OpportunityDetail {
+  id: string; name: string; agency: string; vehicle: string;
+  current_prime: string; recompete_on: string | null; est_value: number | null;
+  pwin_pct: number | null; stage: string; on_vehicle: boolean;
+  notes: string; updated_at: string;
+}
+export interface Competitor { competitor: string; threat_level: string; notes: string }
+export interface PursuitDetail { opportunity: OpportunityDetail; competitors: Competitor[] }
+export interface PursuitComment {
+  id: string; author_email: string; author_name: string | null;
+  body: string; created_at: string;
+}
+export interface PursuitStaffing {
+  id: string; person_id: string; full_name: string; seniority: string | null;
+  role: string; phase: "capture" | "proposal" | "delivery"; allocation_pct: number;
+  starts_on: string | null; ends_on: string | null; is_key_personnel: boolean;
+  status: "proposed" | "committed" | "released"; notes: string;
+  current_allocation_pct: number;
+}
+/** One person x one month of the staffing outlook (capture.rs::outlook). */
+export interface OutlookCell {
+  person_id: string; full_name: string; month: string;
+  assigned_pct: number; pursuit_pct: number; expected_pursuit_pct: number;
+  pursuits: string | null;
+}
+
+// ---- Reports (mirrors api/src/routes/reports.rs + reports/engine.rs) ----
+export type FieldKind = "text" | "int" | "number" | "money" | "percent" | "date" | "bool";
+export type ValueShape = "none" | "text" | "text_list" | "number" | "date" | "days";
+export interface ReportField { key: string; label: string; kind: FieldKind }
+export interface ReportSource {
+  key: string; label: string; description: string;
+  fields: ReportField[]; default_columns: string[];
+}
+export interface ReportCatalog {
+  sources: ReportSource[];
+  kinds: { kind: FieldKind; ops: { op: string; label: string; value: ValueShape }[]; aggs: string[] }[];
+}
+export interface ReportSpec {
+  source: string;
+  columns: string[];
+  filters: { field: string; op: string; value: string | number | null }[];
+  group_by: string[];
+  measures: { agg: string; field: string }[];
+  sort: { key: string; desc: boolean }[];
+  limit: number | null;
+}
+export interface ReportColumn { key: string; label: string; kind: FieldKind }
+export interface ReportResult {
+  columns: ReportColumn[];
+  rows: (string | number | boolean | null)[][];
+  truncated: boolean;
+}
+export interface SavedReportSummary {
+  id: string; name: string; description: string; source: string; source_label: string;
+  created_by: string; updated_at: string; can_run: boolean;
+}
+export interface SavedReport {
+  id: string; name: string; description: string; spec: ReportSpec;
+  created_by: string; updated_at: string;
 }
 export interface Clawout {
   id: string; name: string; agency: string; vehicle: string;
@@ -262,3 +330,94 @@ export const fetchClearances = () => get<Clearance[]>("/api/creds/clearances");
 
 export const fetchOpportunities = () => get<Opportunity[]>("/api/capture/opportunities");
 export const fetchClawouts      = () => get<Clawout[]>("/api/capture/clawouts");
+// Path segments are encoded: ids come from the URL, and a malformed one
+// should reach the API as one segment that 400s, not as extra path.
+const seg = encodeURIComponent;
+export const fetchPursuit   = (id: string) => get<PursuitDetail>(`/api/capture/opportunities/${seg(id)}`);
+export const fetchComments  = (id: string) => get<PursuitComment[]>(`/api/capture/opportunities/${seg(id)}/comments`);
+export const fetchStaffing  = (id: string) => get<PursuitStaffing[]>(`/api/capture/opportunities/${seg(id)}/staffing`);
+export const fetchOutlook   = (months = 12) => get<OutlookCell[]>(`/api/capture/outlook?months=${months}`);
+
+export const fetchReportCatalog = () => get<ReportCatalog>("/api/reports/catalog");
+export const fetchSavedReports  = () => get<SavedReportSummary[]>("/api/reports/saved");
+export const fetchSavedReport   = (id: string) => get<SavedReport>(`/api/reports/saved/${seg(id)}`);
+export const runSavedReport     = (id: string) => get<ReportResult>(`/api/reports/saved/${seg(id)}/run`);
+
+/** Base URL for the few places that must stream a response (CSV export). */
+export const API_BASE = BASE;
+
+// ---- Migration 0012: calendar, pathways, topics, coaching, culture, profile ----
+export interface CalendarWindow {
+  id: string; name: string; kind: "holiday" | "shutdown" | "change_window";
+  starts_on: string; ends_on: string; project_id: string | null; project: string | null; notes: string;
+}
+export interface PathwayStep {
+  pathway_id: string; step_no: number; title: string; cert: string | null;
+  skill: string | null; min_level: number | null; business_driver: string;
+}
+export interface Pathway {
+  id: string; key: string; name: string; summary: string; travellers: number; steps: PathwayStep[];
+}
+export interface PathwayProgress {
+  person_id: string; full_name: string; pathway_id: string; pathway: string; is_primary: boolean;
+  step_no: number; title: string; business_driver: string; cert: string | null; skill: string | null;
+  min_level: number | null; is_done: boolean; cert_status: string | null; skill_level: number | null;
+}
+export interface TrainingTopic {
+  id: string; title: string; source: string; source_url: string;
+  status: "proposed" | "scheduled" | "delivered" | "retired";
+  scheduled_for: string | null; sessions: number;
+}
+export interface PeerReview {
+  id: string; author_id: string; author: string; reviewer: string; pr_url: string;
+  reviewed_on: string; standards: string[]; coaching_note: string; followed_up: boolean;
+}
+export interface StandardTrend {
+  key: string; label: string; last_90_days: number; authors: number; suggest_talk: boolean;
+}
+export interface CultureEvent {
+  id: string; kind: "tech_talk" | "study_group" | "office_hours"; title: string; held_on: string;
+  host_id: string | null; host: string | null; cert: string | null; topic: string | null;
+  notes: string; attendees: string[]; attendee_ids: string[];
+}
+export interface Cadence {
+  kind: CultureEvent["kind"]; last_90_days: number; last_held: string | null;
+  next_on: string | null; reach: number;
+}
+export interface Profile {
+  person: {
+    id: string; full_name: string; email: string; title: string; seniority: string;
+    hired_on: string | null; is_active: boolean;
+  };
+  practices: string[];
+  current_load_pct: number;
+  assignments: { project: string; allocation_pct: number; role_on_project: string; starts_on: string; ends_on: string | null }[];
+  certs: { cert: string; vendor: string; status: string; earned_on: string | null; expires_on: string | null }[];
+  competency: { skill: string; domain: string; level: number; assessed_on: string; is_spof: boolean }[];
+  pathways: PathwayProgress[];
+  suggestions: Suggestion[];
+  recognition: { category: string; occurred_on: string; notes: string; evidence_url: string; given_by: string | null }[];
+  kudos_given: number;
+  check_ins: { held_on: string; mentor: string; goals: string; next_due: string | null }[];
+  coaching: { reviewed_on: string; reviewer: string; standards: string[]; coaching_note: string; followed_up: boolean }[];
+  challenge: { challenge: string; status: string; team: string; problem: string | null; weighted_total: number | null }[];
+  events: { kind: CultureEvent["kind"]; title: string; held_on: string; hosted: boolean }[];
+  pursuits: {
+    opportunity_id: string; pursuit: string; stage: string; phase: string; role: string;
+    allocation_pct: number; is_key_personnel: boolean; status: string;
+  }[] | null;
+  is_self: boolean;
+}
+
+export const fetchWindows      = () => get<CalendarWindow[]>("/api/capacity/windows");
+export const fetchPathways     = () => get<Pathway[]>("/api/growth/pathways");
+export const fetchProgress     = () => get<PathwayProgress[]>("/api/growth/pathways/progress");
+export const fetchTopics       = () => get<TrainingTopic[]>("/api/growth/topics");
+export const fetchReviews      = () => get<PeerReview[]>("/api/knowledge/reviews");
+export const fetchStandards    = () => get<StandardTrend[]>("/api/knowledge/standards");
+export const fetchEvents       = () => get<CultureEvent[]>("/api/culture/events");
+export const fetchCadence      = () => get<Cadence[]>("/api/culture/cadence");
+export const fetchProfile      = (id: string) => get<Profile>(`/api/profile/${seg(id)}`);
+export const fetchMyProfile    = () => get<Profile>("/api/profile/me");
+/** Who the console is signed in as (DEV_USER until OIDC lands). */
+export const currentUserEmail  = () => process.env.DEV_USER ?? "dev@example.com";

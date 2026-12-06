@@ -50,6 +50,38 @@ export async function postJson(path: string, body: unknown): Promise<ActionResul
   }
 }
 
+/**
+ * Like postJson, but hands back the API's JSON body. For actions whose
+ * caller needs the result (running a report, saving one and going to it).
+ */
+export async function postJsonData<T>(
+  path: string,
+  body: unknown,
+): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await devHeaders()) },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: j.error ?? `Request failed (${res.status})` };
+    return { ok: true, data: j as T };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error && e.message.includes("fetch")
+        ? `Can't reach the API at ${BASE}. Is it running?`
+        : e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+/** Server actions that take an id check its shape before building a path. */
+export const isUuid = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 // ---- Converters: strings from the form -> the JSON types Rust expects ----
 // Empty optional fields must become null (serde reads null as None). Sending
 // "" for an Option<NaiveDate> would be a 422; sending "" for an Option<i32>

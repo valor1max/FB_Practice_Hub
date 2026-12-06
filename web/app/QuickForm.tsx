@@ -96,7 +96,10 @@ export default function QuickForm({
   if (!open) {
     return (
       <div className="quickform-closed">
-        <button className="btn" onClick={() => { setOpen(true); setSaved(false); }}>
+        {/* Reset to the CURRENT field defaults on open: an edit form's
+            defaults change after a save + refresh, and the values from the
+            previous opening would otherwise reappear. */}
+        <button className="btn" onClick={() => { setValues(initial()); setOpen(true); setSaved(false); }}>
           {trigger}
         </button>
         {/* A quiet confirmation: the refreshed table is the real feedback,

@@ -47,7 +47,8 @@ pub struct Counts {
 #[derive(Serialize)]
 pub struct AttentionItem {
     /// Machine-readable kind: cert_expired | cert_expiring | spof |
-    /// idea_unanswered | coverage_gap. The UI uses it for grouping/icons.
+    /// idea_unanswered | coverage_gap | one_on_one_overdue. The UI uses it
+    /// for grouping/icons.
     kind: &'static str,
     /// "red" | "amber" — the ONLY signal colors the console uses.
     severity: &'static str,
@@ -166,22 +167,56 @@ async fn dashboard(
     // 4. Coverage gaps in the next 30 days. The view scans 120 days out;
     //    the dashboard narrows to the actionable horizon and reports each
     //    project once (its worst day), not one row per gap-day.
-    let gaps = sqlx::query_as::<_, (String, chrono::NaiveDate, i64, i64)>(
-        r#"SELECT project, min(day), min(present), max(assigned)
+    let gaps = sqlx::query_as::<_, (String, chrono::NaiveDate, i64, i64, String, String)>(
+        r#"SELECT project, min(day), min(present), max(assigned), reason, window_name
              FROM capacity.coverage_gaps
             WHERE day <= current_date + 30
               AND project IN (SELECT name FROM core.projects WHERE core.project_in_practice_view(id))
-            GROUP BY project
+            GROUP BY project, reason, window_name
             ORDER BY min(day)"#,
     )
     .fetch_all(&mut **pool)
     .await?;
-    for (project, first_day, present, assigned) in gaps {
+    for (project, first_day, present, assigned, reason, window) in gaps {
+        // Migration 0012 taught the view about the firm calendar; the words
+        // here say which rule fired so the lead knows what to fix.
+        let (title, detail) = match reason.as_str() {
+            "change_window_on_day_off" => (
+                format!("{project} has a change window on a day off"),
+                format!("{window} on {first_day}. Move the window or name who is covering it."),
+            ),
+            "change_window" => (
+                format!("{project} is short during {window}: {present} of {assigned} in"),
+                format!("First day {first_day}. A change window needs the whole team; check PTO against it."),
+            ),
+            _ => (
+                format!("{project} drops to {present} of {assigned} staff"),
+                format!("First gap day {first_day}. Check the PTO cluster and line up surge coverage."),
+            ),
+        };
+        attention.push(AttentionItem { kind: "coverage_gap", severity: "red", title, detail });
+    }
+
+    // 5. Monthly 1:1s that are overdue. Only people who have had a 1:1 are
+    //    checked: their latest check-in's next_due date has passed.
+    let overdue = sqlx::query_as::<_, (String, chrono::NaiveDate)>(
+        r#"SELECT p.full_name, ci.next_due
+             FROM core.people p
+             JOIN LATERAL (SELECT next_due FROM growth.check_ins c
+                            WHERE c.person_id = p.id
+                            ORDER BY held_on DESC LIMIT 1) ci ON true
+            WHERE p.is_active AND core.in_practice_view(p.id)
+              AND ci.next_due < current_date
+            ORDER BY ci.next_due"#,
+    )
+    .fetch_all(&mut **pool)
+    .await?;
+    for (name, due) in overdue {
         attention.push(AttentionItem {
-            kind: "coverage_gap",
-            severity: "red",
-            title: format!("{project} drops to {present} of {assigned} staff"),
-            detail: format!("First gap day {first_day}. Check the PTO cluster and line up surge coverage."),
+            kind: "one_on_one_overdue",
+            severity: "amber",
+            title: format!("1:1 with {name} is overdue"),
+            detail: format!("Was due {due}. Thirty minutes, once a month."),
         });
     }
 

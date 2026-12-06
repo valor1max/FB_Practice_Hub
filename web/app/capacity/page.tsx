@@ -9,12 +9,25 @@
 // thing that ruins a delivery month; the leave calendar comes last because
 // it's reference. Don't order sections by how the database is arranged.
 
-import { fetchUtilization, fetchGaps, fetchDemand, fetchPto, fetchMatches, fetchSlots, fetchPeople } from "@/lib/api";
+import {
+  fetchUtilization, fetchGaps, fetchDemand, fetchPto, fetchMatches, fetchSlots, fetchPeople,
+  fetchWindows, fetchCatalog, type CoverageGap,
+} from "@/lib/api";
+import Link from "next/link";
 import QuickForm from "../QuickForm";
-import { logPto } from "./actions";
+import ActionButton from "../ActionButton";
+import { logPto, addWindow, deleteWindow, addDemand } from "./actions";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
+
+const WINDOW_KIND = { holiday: "Holiday", shutdown: "Shutdown", change_window: "Change window" } as const;
+
+function gapReason(g: CoverageGap): string {
+  if (g.reason === "change_window_on_day_off") return `${g.window_name} falls on a day off`;
+  if (g.reason === "change_window") return `Short during ${g.window_name}`;
+  return "Time off";
+}
 
 export default async function CapacityPage() {
   try {
@@ -24,7 +37,7 @@ export default async function CapacityPage() {
     // you land in catch. That's right here (a half-rendered capacity page is
     // worse than an honest error), but it's exactly why Promise.allSettled
     // exists for screens where partial data is still useful.
-    const [util, gaps, demand, pto, matches, slots, people] = await Promise.all([
+    const [util, gaps, demand, pto, matches, slots, people, windows, catalog] = await Promise.all([
       fetchUtilization(),
       fetchGaps(),
       fetchDemand(),
@@ -32,8 +45,12 @@ export default async function CapacityPage() {
       fetchMatches(),
       fetchSlots(),
       fetchPeople(),
+      fetchWindows(),
+      fetchCatalog(),
     ]);
     const personOptions = people.map((p) => ({ value: p.id, label: p.full_name }));
+    const projectOptions = slots.map((s) => ({ value: s.project_id, label: s.project }));
+    const certOptions = catalog.map((c) => ({ value: c.id, label: `${c.vendor} ${c.name}` }));
 
     return (
       <>
@@ -71,21 +88,84 @@ export default async function CapacityPage() {
             <thead>
               <tr>
                 <th>Project</th>
+                <th>Why</th>
                 <th>First gap</th>
+                <th className="num">Days</th>
                 <th>Staffed</th>
               </tr>
             </thead>
             <tbody>
               {gaps.map((g) => (
-                // View rows have no database id, so the key is the natural
-                // unique value — the query returns one row per project.
-                <tr key={g.project}>
+                // View rows have no database id; the API returns one row per
+                // project per kind of gap, so that triple is the key.
+                <tr key={`${g.project}|${g.reason}|${g.window_name}`}>
                   <td>{g.project}</td>
+                  <td>{gapReason(g)}</td>
                   <td>{shortDate(g.day)}</td>
+                  <td className="num">{g.gap_days}</td>
                   <td>
                     <Tag tone="red">
                       {g.present} of {g.assigned}
                     </Tag>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="note">
+          A normal day is a gap below 60% present. A change window needs everyone, so any
+          absence during one is a gap, and a change window on a holiday or shutdown is a gap on
+          its own. Holidays and shutdowns by themselves are expected time off, not gaps.
+        </p>
+
+        <h2>Holidays, shutdowns and change windows</h2>
+        <QuickForm
+          trigger="Add a window"
+          submitLabel="Add window"
+          intro="Leave the project blank for a firm-wide window, like a holiday."
+          action={addWindow}
+          fields={[
+            { name: "name", label: "Name", required: true, placeholder: "Release 24.3 CR window" },
+            {
+              name: "kind", label: "Kind", type: "select", required: true, defaultValue: "change_window",
+              options: [
+                { value: "change_window", label: "Change (CR) window" },
+                { value: "holiday", label: "Holiday" },
+                { value: "shutdown", label: "Shutdown" },
+              ],
+            },
+            { name: "starts_on", label: "First day", type: "date", required: true },
+            { name: "ends_on", label: "Last day", type: "date", hint: "Blank = one day." },
+            { name: "project_id", label: "Project", type: "select", options: projectOptions },
+            { name: "notes", label: "Notes", type: "textarea" },
+          ]}
+        />
+        {windows.length === 0 ? (
+          <Empty>No upcoming windows. Add holidays and CR windows so coverage checks know about them.</Empty>
+        ) : (
+          <table>
+            <thead>
+              <tr><th>Window</th><th>Kind</th><th>Dates</th><th>Applies to</th><th></th></tr>
+            </thead>
+            <tbody>
+              {windows.map((w) => (
+                <tr key={w.id}>
+                  <td>
+                    {w.name}
+                    {w.notes && <><br /><small className="muted">{w.notes}</small></>}
+                  </td>
+                  <td>
+                    <Tag tone={w.kind === "change_window" ? "amber" : "neutral"}>{WINDOW_KIND[w.kind]}</Tag>
+                  </td>
+                  <td>
+                    {w.starts_on === w.ends_on
+                      ? shortDate(w.starts_on)
+                      : `${shortDate(w.starts_on)} – ${shortDate(w.ends_on)}`}
+                  </td>
+                  <td>{w.project ?? "All projects"}</td>
+                  <td>
+                    <ActionButton label="Remove" confirm="Remove this window?" action={deleteWindow.bind(null, w.id)} />
                   </td>
                 </tr>
               ))}
@@ -136,6 +216,31 @@ export default async function CapacityPage() {
         )}
 
         <h2>Open demand</h2>
+        <QuickForm
+          trigger="Request staff"
+          submitLabel="Open the seat"
+          intro="Candidates must meet the skill level, the clearance and the cert, not already be on the project, and have capacity."
+          action={addDemand}
+          fields={[
+            { name: "project_id", label: "Project", type: "select", required: true, options: projectOptions },
+            { name: "skill", label: "Skill", required: true, placeholder: "Flow Designer", hint: "Same name as on the competency matrix." },
+            {
+              name: "min_level", label: "Minimum level", type: "select", defaultValue: "2",
+              options: ["1", "2", "3", "4"].map((l) => ({ value: l, label: l })),
+            },
+            {
+              name: "clearance_required", label: "Clearance", type: "select", defaultValue: "none",
+              options: [
+                { value: "none", label: "None" }, { value: "public_trust", label: "Public trust" },
+                { value: "secret", label: "Secret" }, { value: "ts", label: "TS" }, { value: "ts_sci", label: "TS/SCI" },
+              ],
+            },
+            { name: "required_cert_id", label: "Required cert", type: "select", options: certOptions },
+            { name: "needed_from", label: "Needed from", type: "date", required: true },
+            { name: "needed_to", label: "Needed until", type: "date" },
+            { name: "allocation_pct", label: "Allocation (%)", type: "number", min: 1, max: 100, defaultValue: "100" },
+          ]}
+        />
         {demand.length === 0 ? (
           <Empty>No open surge requests.</Empty>
         ) : (
@@ -145,6 +250,7 @@ export default async function CapacityPage() {
                 <th>Project</th>
                 <th>Skill</th>
                 <th>Clearance</th>
+                <th>Cert</th>
                 <th>Needed</th>
                 <th>Qualified people</th>
               </tr>
@@ -160,6 +266,7 @@ export default async function CapacityPage() {
                       a yes/no function, so nobody's actual level is on this
                       page — only whether the seat can be filled. */}
                   <td>{d.clearance_required === "none" ? "—" : d.clearance_required.replace("_", " ")}</td>
+                  <td>{d.required_cert ?? "—"}</td>
                   <td>
                     {shortDate(d.needed_from)} · {d.allocation_pct}%
                   </td>
@@ -192,6 +299,7 @@ export default async function CapacityPage() {
                 <th>Candidate</th>
                 <th>Level</th>
                 <th>Allocated</th>
+                <th>Fit</th>
               </tr>
             </thead>
             <tbody>
@@ -200,12 +308,19 @@ export default async function CapacityPage() {
                 <tr key={`${m.demand_id}-${m.person_id}`}>
                   <td>{m.project}</td>
                   <td>{m.skill}</td>
-                  <td>{m.full_name}</td>
+                  <td><Link href={`/people/${m.person_id}`}>{m.full_name}</Link></td>
                   <td>{m.skill_level}</td>
                   {/* Less allocated = more available. Green under 50% so a
                       reader can find the easy pick at a glance. */}
                   <td>
                     <Tag tone={m.allocated_pct < 50 ? "green" : "neutral"}>{m.allocated_pct}%</Tag>
+                  </td>
+                  {/* Partial fits stay listed: someone at 75% for a 50% seat
+                      is a conversation about moving work, not a no. */}
+                  <td>
+                    {m.fits
+                      ? <Tag tone="green">fits {m.needed_pct}%</Tag>
+                      : <Tag tone="amber">{100 - m.allocated_pct}% free of {m.needed_pct}%</Tag>}
                   </td>
                 </tr>
               ))}
@@ -213,8 +328,10 @@ export default async function CapacityPage() {
           </table>
         )}
         <p className="note">
-          A candidate meets the skill level, holds at least the required clearance, is
-          not already on the project, and has capacity left.
+          A candidate meets the skill level, holds at least the required clearance and any
+          required cert (current, expiring or delta), is not already on the project, and has
+          capacity left. Candidates follow the practice switcher; Firm-wide shows people from every practice.
+          The Gap match report has the same rows with more columns.
         </p>
 
         <h2>Slots by project</h2>

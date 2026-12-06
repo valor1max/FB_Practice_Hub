@@ -16,15 +16,18 @@ import { usePathname } from "next/navigation";
 // that 404. An honest nav only offers what works.
 const nav: { label: string; href?: string }[] = [
   { label: "Today", href: "/" },
+  { label: "My page", href: "/me" },
   { label: "People", href: "/people" },
   { label: "Credentials", href: "/credentials" },
   { label: "Capacity", href: "/capacity" },
   { label: "Recognition", href: "/recognition" },
   { label: "Growth", href: "/growth" },
   { label: "Challenge", href: "/challenge" },
+  { label: "Culture", href: "/culture" },
   { label: "Voice", href: "/voice" },
   { label: "Pipeline", href: "/pipeline" },
   { label: "Knowledge", href: "/knowledge" },
+  { label: "Reports", href: "/reports" },
 ];
 
 export default function Nav() {

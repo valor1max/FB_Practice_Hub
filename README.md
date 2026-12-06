@@ -98,6 +98,7 @@ brew install node
 cd practiceops
 cp .env.example .env
 set -a; source .env; set +a                  # TWO URLs: owner (migrations) and API (serving)
+echo "[$OWNER_DATABASE_URL]"                 # must print postgres://practiceops:...; [] means not loaded
 
 # Migrate as the OWNER, then give the API's login its password
 DATABASE_URL="$OWNER_DATABASE_URL" cargo run --manifest-path api/Cargo.toml -- --migrate-only
@@ -114,7 +115,19 @@ curl -s -H 'X-Dev-User: max@example.com' -H 'X-Dev-Roles: lead' \
 ```
 
 Console: `web/` is a complete Next.js 16 project now. `cd web && npm ci`, copy
-`web/.env.example` to `web/.env.local`, then `npm run dev` (http://localhost:3000).
+`web/.env.example` to `web/.env.local`, then `npm run dev` (http://localhost:3000;
+the script pins `-p 3000` so a `PORT=8080` exported from `.env` can't move it
+onto the API's port).
+
+### Troubleshooting on the Mac
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `--migrate-only` fails with `DATABASE_URL is empty` (older builds: `relative URL without a base`) | `$OWNER_DATABASE_URL` is empty: `.env` wasn't sourced in this terminal tab, or it was copied from an older `.env.example` with no `OWNER_DATABASE_URL` line | `set -a; source .env; set +a`, then `echo "[$OWNER_DATABASE_URL]"` and `grep OWNER_DATABASE_URL .env`. If the line is missing, `cp .env.example .env` again |
+| `npm run dev` says port 8080 is in use | `PORT=8080` from `.env` is exported in this shell | Use `npm run dev` (pinned to 3000) or open a fresh tab |
+| API starts, browser at `localhost:8080` shows nothing useful | That's the API (JSON), not the console | Open the console on :3000 |
+| A page says "Pick a practice" | Practice-run data (Knowledge, Culture, Recognition, Challenge, Voice) is per-practice | Choose one in the header switcher |
+| My page says you're not on the roster | `DEV_USER` in `web/.env.local` isn't a person in `core.people` | Add yourself on People, or set `DEV_USER` to a roster email |
 
 ## Repository layout
 
@@ -130,6 +143,7 @@ practiceops/
 │       ├── db.rs         # connection pool
 │       ├── error.rs      # AppError -> HTTP mapping
 │       ├── auth.rs       # AuthUser extractor: DEV mode now, OIDC path documented
+│       ├── reports/      # report catalog + engine (spec -> safe SQL)
 │       └── routes/       # one file per module (mirrors DB schemas)
 ├── web/                  # Next.js console (server components + small client islands)
 │   ├── app/<module>/     # page.tsx (reads) + actions.ts (fixed-path writes)
@@ -246,6 +260,49 @@ opportunities have no practice yet.
 14. ✅ Migration 0009 — two RLS bugs that only appear once the owner is not a
     superuser (empty contribution scores / everyone "absent"; staffing matches
     never satisfied a clearance). Details in the migration header.
+15. ✅ Pursuit pages (migration 0011) — `/pipeline/<id>`: edit every field,
+    a rewritable notes summary, an append-only comment thread, competitors,
+    and practitioner links per phase (capture / proposal / delivery) with
+    role, allocation, dates, key-personnel flag and status. The Pipeline page
+    gains a 12-month **staffing outlook**: booked project load plus pursuit
+    work, delivery seats weighted by pWin (`GET /api/capture/outlook`).
+16. ✅ Report builder — `/reports`. The engine is `api/src/reports/`:
+    `catalog.rs` lists every data component (people, pursuits, pursuit
+    staffing, assignments, certifications, competency, time off, recognition,
+    clearances) and every field's SQL as compile-time constants; `engine.rs`
+    validates a JSON report spec against it and compiles one parameterized
+    query (list or group-and-total, filters, sort, limit), then decodes rows
+    by type. User input is only ever a bound value — `cargo test` covers the
+    rules, including an injection attempt. Saved reports are shared, re-
+    validated on every run, and export to CSV (formula-safe).
+17. ✅ The rest of the design brief (migration 0012):
+    - **Career pathways** beyond ServiceNow (ServiceNow platform, cloud/DevSecOps,
+      security, enterprise architecture, delivery leadership, AI): ladders of
+      certs and skill levels with business drivers; progress is a view; the
+      next open step feeds the cert-suggestion engine (rule 3). Growth page.
+    - **Training plan** — `growth.training_topics` gets an API; a tech talk can
+      deliver a topic.
+    - **Calendar windows** — holidays, shutdowns and change (CR) windows.
+      `capacity.coverage_gaps` now flags any absence during a CR window and a
+      CR window that lands on a day off; holidays alone are not gaps.
+    - **Gap match** requires a cert too (`capacity.demand.required_cert_id`)
+      and says whether the candidate's free capacity covers the seat.
+    - **Knowledge review gates** enforced by a trigger (no skipped gates);
+      merging writes the `kb_contribution` ledger row.
+    - **Peer review as coaching** against the five coding standards, with a
+      90-day trend that suggests a tech talk when 3+ authors need the same
+      coaching. Never feeds the incentive score.
+    - **Culture** — tech talks, study groups, office hours, attendance, and a
+      cadence table. `/culture`.
+    - **Person profile / My page** — `/people/<id>` and `/me`: growth path,
+      suggested certs, recognition, coaching, work, skills, certs, challenge,
+      events, 1:1s; pursuits for leads. Visible to the person and to leads.
+    - **Reports**: Roster 360, Gap match, Pathway progress, Peer review
+      coaching, Culture events join the catalog.
+    - **Today** adds overdue 1:1s and CR-window gaps.
+    - **API hardening**: graceful shutdown on SIGTERM/Ctrl-C, explicit CORS
+      origins (`CORS_ORIGINS`, empty by default), 30 s request timeout, 1 MiB
+      body limit, and a clear error when `DATABASE_URL` is empty.
 
 ### Demo data and smoke test
 
@@ -266,14 +323,23 @@ are per-practice.
 
 ### Still to build
 
-- **Gitea webhook** → `kb_contribution` ledger rows on merged knowledge-library
-  PRs (accepted/merged only, per the program design). Needs Gitea.
+- **Gitea webhook** → move knowledge entries through the gates from PR
+  events. The ledger row on merge already happens in the database trigger;
+  the webhook only needs to call `POST /api/knowledge/entries/:id/state`.
+- **sqlx 0.8** (RUSTSEC-2024-0363, low exposure here: the API never sends
+  4 GiB values). A dependency bump plus small API renames; do it with tests
+  green and the smoke test as the check.
 - **Expiry CronJob manifest** — the endpoint exists; the CronJob needs a
   service identity, so it lands with Keycloak.
 - **Keycloak OIDC** — replace DEV_AUTH. The production path is documented
   step-by-step in `api/src/auth.rs`. (On hold until the app is verified.)
 - **Proposal Vault** — MinIO bucket + upload endpoint. The metadata table and
   its unclassified-only constraint already exist. Needs MinIO.
+- **Won pursuit → project** — marking a pursuit won doesn't yet create the
+  project and assignments; until then, release its delivery links when the
+  assignments are entered, or the outlook counts that work twice.
+- **Pipeline by practice** — opportunities have no practice column, so the
+  Pipeline list and pursuit reports stay firm-wide.
 - **Lint debt** — `npx eslint` flags every page for JSX inside try/catch
   (React Compiler rule `react-hooks/error-boundaries`). The fix is moving the
   error state to an `error.tsx` boundary per route; behavior is fine today.

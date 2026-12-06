@@ -28,6 +28,11 @@ TRUNCATE
     voice.ideas, voice.gigs,
     challenge.scores, challenge.team_members, challenge.accelerators, challenge.teams,
     challenge.problem_statements, challenge.challenges,
+    reports.saved_reports,
+    culture.attendance, culture.events, knowledge.peer_reviews,
+    capacity.calendar_windows,
+    growth.person_pathways, growth.pathway_steps, growth.pathways,
+    capture.opportunity_comments, capture.pursuit_staffing,
     capture.report_outs, capture.competitors, capture.proposal_docs,
     recognition.ledger, recognition.compliance_flags, recognition.incentive_weights,
     growth.check_ins, growth.competency_history, growth.competency, growth.training_topics,
@@ -56,7 +61,8 @@ BEGIN
         'recognition.ledger', 'recognition.incentive_weights',
         'challenge.challenges', 'challenge.accelerators',
         'voice.ideas', 'voice.gigs',
-        'knowledge.entries', 'knowledge.documents'
+        'knowledge.entries', 'knowledge.documents',
+        'knowledge.peer_reviews', 'culture.events'
     ] LOOP
         EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY', t);
     END LOOP;
@@ -468,6 +474,223 @@ FROM (VALUES
   ('Full Stack','onboarding',              'First Two Weeks',                 'docs/onboarding.md',         '1.1', 'marcus')
 ) v(pr, c, t, rp, ver, o);
 
+-- ---------------------------------------------------------------------------
+-- 10b. Pursuit teams, comments, and starter reports (migration 0011)
+-- ---------------------------------------------------------------------------
+-- Staffing is chosen to make the outlook worth reading: Priya is promised to
+-- the Army portal while already booked, Theo and Hannah would both leave DHA
+-- Service Desk O&M if the ITSM recompete is won, and one link is released to
+-- show the history is kept.
+INSERT INTO capture.pursuit_staffing
+  (opportunity_id, person_id, role, phase, allocation_pct, starts_on, ends_on, is_key_personnel, status, notes)
+SELECT pg_temp.opp(o), pg_temp.pid(h), r, ph, pct, s, e, k, st, n FROM (VALUES
+  ('Army Enterprise Portal', 'marcus', 'Capture lead',                     'capture',  20, current_date - 30, current_date + 45, false, 'committed', ''),
+  ('Army Enterprise Portal', 'priya',  'Solution architect (proposal)',    'proposal', 40, current_date - 10, current_date + 45, false, 'committed', 'Owns the architecture volume.'),
+  ('Army Enterprise Portal', 'priya',  'Key personnel: Solution Architect', 'delivery', 100, NULL::date,      NULL::date,        true,  'committed', 'Named in the proposal; needs a backfill on GSA Grants.'),
+  ('Army Enterprise Portal', 'grace',  'Full stack lead',                  'delivery', 50, NULL,              NULL,              false, 'proposed',  ''),
+  ('Army Enterprise Portal', 'kira',   'Developer',                        'delivery', 100, NULL,             NULL,              false, 'proposed',  ''),
+  ('DHA ITSM Modernization', 'dana',   'Capture lead',                     'capture',  25, current_date - 60, current_date + 120, false, 'committed', ''),
+  ('DHA ITSM Modernization', 'theo',   'Key personnel: Technical Lead',    'delivery', 100, NULL,             NULL,              true,  'proposed',  'Would roll off DHA Service Desk O&M.'),
+  ('DHA ITSM Modernization', 'hannah', 'ServiceNow developer',             'delivery', 100, NULL,             NULL,              false, 'proposed',  ''),
+  ('DHA ITSM Modernization', 'lena',   'ServiceNow developer',             'delivery', 50,  NULL,             NULL,              false, 'proposed',  'Pending CSA renewal.'),
+  ('USCG SecOps Expansion',  'jamal',  'Key personnel: SecOps Lead',       'delivery', 100, NULL,             NULL,              true,  'proposed',  'The differentiator.'),
+  ('USCG SecOps Expansion',  'ben',    'Cloud architecture input',         'capture',  15, current_date + 60, current_date + 180, false, 'proposed', ''),
+  ('DOE Field Office Workflows', 'victor', 'Integration developer',        'delivery', 50, current_date + 30, current_date + 395, false, 'proposed', ''),
+  ('DOE Field Office Workflows', 'omar',   'Associate developer',          'delivery', 100, current_date + 30, current_date + 395, false, 'released', 'Moved to USCG SecOps instead.')
+) v(o, h, r, ph, pct, s, e, k, st, n);
+
+INSERT INTO capture.opportunity_comments (opportunity_id, author_email, body, created_at) VALUES
+  (pg_temp.opp('DHA ITSM Modernization'), 'dana@footbridge.example',
+   'Met the DHA deputy PM. CMDB health is the pain point; they want a 90-day stabilization plan in the response.', now() - interval '21 days'),
+  (pg_temp.opp('DHA ITSM Modernization'), 'marcus@footbridge.example',
+   'If we bid Theo as technical lead we need a backfill on the Service Desk O&M contract. Hannah is the obvious one but she is bid too.', now() - interval '9 days'),
+  (pg_temp.opp('DHA ITSM Modernization'), 'dana@footbridge.example',
+   'Raised pWin to 35 after the industry day. Leidos was not there.', now() - interval '2 days'),
+  (pg_temp.opp('Army Enterprise Portal'), 'priya@footbridge.example',
+   'Architecture volume draft is in the vault for red team.', now() - interval '3 days'),
+  (pg_temp.opp('Army Enterprise Portal'), 'marcus@footbridge.example',
+   'Red team Thursday. Kira as a named developer is a stretch at her level; consider Sofia.', now() - interval '1 day');
+
+INSERT INTO reports.saved_reports (name, description, spec, created_by) VALUES
+  ('Weighted pipeline by stage',
+   'Live pursuits grouped by stage: count, face value, and value weighted by pWin.',
+   '{"source":"pursuits","group_by":["stage"],
+     "measures":[{"agg":"count","field":""},{"agg":"sum","field":"est_value"},{"agg":"sum","field":"weighted_value"}],
+     "filters":[{"field":"stage","op":"in","value":"watch, shaping, proposal, submitted"}],
+     "sort":[{"key":"sum__weighted_value","desc":true}],"limit":500}',
+   'dana@footbridge.example'),
+  ('Recompetes in the next 12 months',
+   'Every pursuit whose rebid window opens within a year, soonest first.',
+   '{"source":"pursuits",
+     "columns":["pursuit","agency","vehicle","current_prime","recompete_on","days_to_recompete","est_value","pwin_pct","staffed"],
+     "filters":[{"field":"recompete_on","op":"within_next_days","value":365}],
+     "sort":[{"key":"recompete_on","desc":false}],"limit":500}',
+   'dana@footbridge.example'),
+  ('Bid teams',
+   'Who is linked to which pursuit, their expected allocation, and how booked they are today.',
+   '{"source":"pursuit_staffing",
+     "columns":["pursuit","person","role","phase","allocation_pct","expected_pct","current_load","status"],
+     "filters":[{"field":"status","op":"ne","value":"released"}],
+     "sort":[{"key":"pursuit","desc":false}],"limit":500}',
+   'marcus@footbridge.example'),
+  ('Key personnel already fully booked',
+   'Named key personnel whose current project load is 100% or more: each needs a backfill plan.',
+   '{"source":"pursuit_staffing",
+     "columns":["pursuit","person","role","current_load","starts_on"],
+     "filters":[{"field":"is_key_personnel","op":"is_true","value":null},
+                {"field":"current_load","op":"gte","value":100},
+                {"field":"status","op":"ne","value":"released"}],
+     "sort":[{"key":"pursuit","desc":false}],"limit":500}',
+   'dana@footbridge.example'),
+  ('Certifications expiring in 90 days',
+   'Renewals to plan in the next 1:1s.',
+   '{"source":"certifications",
+     "columns":["person","vendor","cert","status","expires_on","days_left"],
+     "filters":[{"field":"expires_on","op":"within_next_days","value":90}],
+     "sort":[{"key":"expires_on","desc":false}],"limit":500}',
+   'dana@footbridge.example');
+
+
+-- ---------------------------------------------------------------------------
+-- 10c. Pathways, calendar, coaching and culture (migration 0012)
+-- ---------------------------------------------------------------------------
+-- More of the catalog, so the non-ServiceNow pathways have real rungs.
+INSERT INTO creds.cert_catalog (vendor, name, ladder_stage, business_driver, valid_months) VALUES
+  ('CNCF',        'CKA',                          2, 'Run the K3s/EKS platform the practice deploys to', 36),
+  ('HashiCorp',   'Terraform Associate',          1, 'GovCloud landing zones as code',                  24),
+  ('ISC2',        'CISSP',                        3, 'DoD 8140 IAM/IASAE seats',                        36),
+  ('The Open Group','TOGAF Enterprise Architecture', 1, 'Enterprise architecture advisory work',       NULL),
+  ('PMI',         'PMP',                          1, 'Key personnel PM seats on recompetes',            36),
+  ('Scrum Alliance','CSM',                        1, 'Agile delivery on modernization task orders',     24),
+  ('AWS',         'AI Practitioner',              1, 'AI-assisted service delivery pursuits',           36),
+  ('ServiceNow',  'Now Assist Implementation',    5, 'Generative AI on the Now Platform',               24);
+
+INSERT INTO growth.pathways (key, name, summary, sort_order) VALUES
+  ('servicenow',    'ServiceNow platform',          'Admin to developer to implementation specialist to architect.', 1),
+  ('cloud_devsecops','Cloud and DevSecOps',         'From ServiceNow integrations to the platforms underneath: AWS GovCloud, Kubernetes, infrastructure as code.', 2),
+  ('security',      'Security',                     'SecOps and vulnerability response into DoD 8140 security roles.', 3),
+  ('enterprise_arch','Enterprise architecture',     'Platform architect to enterprise architect across systems, not just one.', 4),
+  ('delivery',      'Delivery leadership',          'Tech lead to delivery and program management on key personnel seats.', 5),
+  ('ai',            'AI',                           'Applied AI: Now Assist on the platform, then AI services beyond it.', 6);
+
+INSERT INTO growth.pathway_steps (pathway_id, step_no, title, cert_id, skill_id, min_level, business_driver)
+SELECT (SELECT id FROM growth.pathways WHERE key = k), n, t,
+       CASE WHEN cv IS NULL THEN NULL ELSE pg_temp.cert(cv, cn) END,
+       CASE WHEN sk IS NULL THEN NULL ELSE pg_temp.skill(sk) END, lvl, d
+FROM (VALUES
+  ('servicenow', 1, 'Certified System Administrator', 'ServiceNow','CSA',  NULL::text, NULL::int, 'Baseline for every billable seat'),
+  ('servicenow', 2, 'Certified Application Developer', 'ServiceNow','CAD', 'Flow Designer', 2, 'DHA and NAVSEA task orders'),
+  ('servicenow', 3, 'Implementation specialist (ITSM)','ServiceNow','CIS-ITSM','ITSM', 3, 'DHA ITSM recompete'),
+  ('servicenow', 4, 'Certified Technical Architect',  'ServiceNow','CTA',  NULL, NULL, 'Architect seats on large pursuits'),
+  ('cloud_devsecops', 1, 'AWS Solutions Architect – Associate', 'AWS','Solutions Architect – Associate', NULL, NULL, 'GovCloud landing zones'),
+  ('cloud_devsecops', 2, 'Infrastructure as code',     'HashiCorp','Terraform Associate', 'Terraform', 2, 'Repeatable environments'),
+  ('cloud_devsecops', 3, 'Kubernetes administration',  'CNCF','CKA', 'Kubernetes', 3, 'The platform the practice runs on'),
+  ('security', 1, 'Security+',                         'CompTIA','Security+', NULL, NULL, 'DoD 8140 IAT II for il5 work'),
+  ('security', 2, 'SecOps on the platform',            'ServiceNow','CIS-SecOps', 'SecOps', 2, 'USCG SecOps Expansion'),
+  ('security', 3, 'CySA+',                             'CompTIA','CySA+', NULL, NULL, 'CSSP analyst seats'),
+  ('security', 4, 'CISSP',                             'ISC2','CISSP', NULL, NULL, 'IAM/IASAE seats'),
+  ('enterprise_arch', 1, 'Platform architecture depth','ServiceNow','CTA', NULL, NULL, 'Architect seats on large pursuits'),
+  ('enterprise_arch', 2, 'Cloud architecture',         'AWS','Solutions Architect – Associate', 'AWS GovCloud', 2, 'Hybrid estates'),
+  ('enterprise_arch', 3, 'TOGAF',                      'The Open Group','TOGAF Enterprise Architecture', NULL, NULL, 'Enterprise advisory work'),
+  ('delivery', 1, 'ITIL 4 Foundation',                 'Axelos','ITIL 4 Foundation', NULL, NULL, 'Process fluency'),
+  ('delivery', 2, 'Certified ScrumMaster',             'Scrum Alliance','CSM', NULL, NULL, 'Agile delivery'),
+  ('delivery', 3, 'PMP',                               'PMI','PMP', NULL, NULL, 'Key personnel PM seats'),
+  ('ai', 1, 'Now Assist on the platform',              'ServiceNow','Now Assist Implementation', NULL, NULL, 'Generative AI on the Now Platform'),
+  ('ai', 2, 'AWS AI Practitioner',                     'AWS','AI Practitioner', NULL, NULL, 'AI services beyond the platform')
+) v(k, n, t, cv, cn, sk, lvl, d);
+
+-- Chosen in 1:1s. Hannah and Victor are ServiceNow developers looking past
+-- the platform — the retention case the pathways exist for.
+INSERT INTO growth.person_pathways (person_id, pathway_id, is_primary, chosen_on)
+SELECT pg_temp.pid(h), (SELECT id FROM growth.pathways WHERE key = k), pri, current_date - ago
+FROM (VALUES
+  ('theo',   'servicenow',      true,  200),
+  ('theo',   'enterprise_arch', false, 200),
+  ('hannah', 'cloud_devsecops', true,  60),
+  ('lena',   'servicenow',      true,  120),
+  ('omar',   'servicenow',      true,  50),
+  ('jamal',  'security',        true,  300),
+  ('victor', 'ai',              true,  45),
+  ('victor', 'cloud_devsecops', false, 45),
+  ('priya',  'enterprise_arch', true,  400),
+  ('ben',    'cloud_devsecops', true,  250),
+  ('sofia',  'delivery',        true,  90),
+  ('kira',   'cloud_devsecops', true,  30)
+) v(h, k, pri, ago);
+
+-- The firm calendar. The CR window on DHA lands on Lena's PTO (a
+-- change_window gap) and the year-end deploy window lands on the holiday
+-- (a change window on a day off) — both should reach the dashboard.
+INSERT INTO capacity.calendar_windows (name, kind, starts_on, ends_on, project_id, notes)
+SELECT n, k, current_date + s, current_date + e, CASE WHEN p IS NULL THEN NULL ELSE pg_temp.proj(p) END, nt
+FROM (VALUES
+  ('DHA release 24.3 CR window', 'change_window', 16, 16, 'DHA Service Desk O&M', 'Production deploy, 2200–0200'),
+  ('Firm holiday',               'holiday',       25, 25, NULL,                  ''),
+  ('GSA year-end deploy window', 'change_window', 25, 25, 'GSA Grants Portal',   'Customer asked for the holiday; push back or staff it'),
+  ('USCG facility shutdown',     'shutdown',      60, 64, 'USCG SecOps',         'Building closed; no on-site work'),
+  ('NAVSEA quarterly CR window', 'change_window', 75, 76, 'NAVSEA Asset Tracking','')
+) v(n, k, s, e, p, nt);
+
+-- Gap match needs a cert now: the NAVSEA Flow Designer seat requires CAD.
+UPDATE capacity.demand SET required_cert_id = pg_temp.cert('ServiceNow','CAD')
+ WHERE project_id = pg_temp.proj('NAVSEA Asset Tracking') AND skill = 'Flow Designer';
+-- Two seats someone CAN fill, so Gap match has answers to show:
+--   * NAVSEA GovCloud (secret + AWS SA cert, 50%): Ben qualifies but is at
+--     75% load, so he's listed as a partial fit — a conversation, not a no.
+--   * USCG Flow Designer (no clearance, 50%): Dana is at 20% and fits.
+INSERT INTO capacity.demand (project_id, skill, min_level, needed_from, needed_to, allocation_pct,
+                             clearance_required, required_cert_id)
+VALUES (pg_temp.proj('NAVSEA Asset Tracking'), 'AWS GovCloud', 2, current_date + 30, current_date + 200, 50,
+        'secret', pg_temp.cert('AWS','Solutions Architect – Associate')),
+       (pg_temp.proj('USCG SecOps'), 'Flow Designer', 3, current_date + 10, current_date + 120, 50,
+        'none', NULL);
+
+-- Peer review as coaching. Hardcoded sys_ids comes up across three authors
+-- in 90 days, so the standards trend suggests a tech talk on it.
+INSERT INTO knowledge.peer_reviews (practice_id, author_id, reviewer_id, pr_url, reviewed_on, standards, coaching_note, followed_up)
+SELECT pg_temp.prac(pr), pg_temp.pid(a), pg_temp.pid(r), u, current_date - ago, st::text[], n, fu
+FROM (VALUES
+  ('ServiceNow','omar',  'theo',  'https://git.lab.internal/dha/pull/311', 6,  '{no_hardcoded_sys_ids,sanitized_logging}', 'Swap the sys_id for a system property; walked through gs.getProperty together. Logging printed a caller email — showed the redaction helper.', false),
+  ('ServiceNow','lena',  'priya', 'https://git.lab.internal/dha/pull/305', 12, '{no_hardcoded_sys_ids}',                 'Assignment group looked up by sys_id. Use the name via a Script Include lookup.', true),
+  ('ServiceNow','hannah','theo',  'https://git.lab.internal/dha/pull/298', 20, '{async_client}',                         'getXMLWait in a client script. Rewrote with getXMLAnswer callback; good catch on her side once shown.', true),
+  ('ServiceNow','victor','priya', 'https://git.lab.internal/navsea/pull/88', 30, '{script_includes,no_hardcoded_sys_ids}', 'Same transform logic in three business rules; pulled into one Script Include.', false),
+  ('ServiceNow','theo',  'priya', 'https://git.lab.internal/dha/pull/290', 41, '{oob_first}',                            'Custom approval engine where the OOB approval rules cover it. Discussed before building.', true),
+  ('Full Stack','sofia', 'ravi',  'https://git.lab.internal/gsa/pull/140', 9,  '{sanitized_logging}',                    'Request bodies logged at debug in prod config.', false)
+) v(pr, a, r, u, ago, st, n, fu);
+
+INSERT INTO growth.training_topics (title, source, source_url, status, scheduled_for) VALUES
+  ('Properties, not sys_ids',                    'gotcha_log',    'https://git.lab.internal/kb/gotchas/sys-ids', 'proposed',  NULL),
+  ('Async GlideAjax patterns',                   'gotcha_log',    '',                                            'delivered', current_date - 20),
+  ('Now Assist: what the DHA recompete will ask','pipeline_need', '',                                            'scheduled', current_date + 9),
+  ('Terraform for ServiceNow developers',        'poll',          '',                                            'proposed',  NULL);
+
+INSERT INTO culture.events (practice_id, kind, title, held_on, host_id, cert_id, topic_id, notes)
+SELECT pg_temp.prac(pr), k, t, current_date + d, pg_temp.pid(h),
+       CASE WHEN cv IS NULL THEN NULL ELSE pg_temp.cert(cv, cn) END,
+       (SELECT id FROM growth.training_topics WHERE title = tp), n
+FROM (VALUES
+  ('ServiceNow','tech_talk',   'Async GlideAjax patterns',               -20, 'theo',  NULL, NULL, 'Async GlideAjax patterns', 'Recorded; slides in the KB'),
+  ('ServiceNow','study_group', 'CAD study group, week 3',                -6,  'priya', 'ServiceNow','CAD', NULL, ''),
+  ('ServiceNow','office_hours','Open office hours',                      -2,  'priya', NULL, NULL, NULL, 'Flow Designer debugging, CMDB health'),
+  ('ServiceNow','tech_talk',   'Now Assist: what the DHA recompete will ask', 9, 'dana', NULL, NULL, 'Now Assist: what the DHA recompete will ask', ''),
+  ('ServiceNow','study_group', 'Security+ study group, kickoff',         12,  'jamal', 'CompTIA','Security+', NULL, 'For the il5 seats'),
+  ('ServiceNow','office_hours','Open office hours',                      5,   'theo',  NULL, NULL, NULL, ''),
+  ('Full Stack','tech_talk',   'sqlx transactions as executors',         -14, 'ravi',  NULL, NULL, NULL, ''),
+  ('Full Stack','study_group', 'CKA study group',                        -3,  'ben',   'CNCF','CKA', NULL, '')
+) v(pr, k, t, d, h, cv, cn, tp, n);
+
+INSERT INTO culture.attendance (event_id, person_id)
+SELECT (SELECT id FROM culture.events WHERE title = t AND held_on = current_date + d), pg_temp.pid(h)
+FROM (VALUES
+  ('Async GlideAjax patterns', -20, 'hannah'), ('Async GlideAjax patterns', -20, 'lena'),
+  ('Async GlideAjax patterns', -20, 'omar'),   ('Async GlideAjax patterns', -20, 'victor'),
+  ('CAD study group, week 3', -6, 'omar'),     ('CAD study group, week 3', -6, 'lena'),
+  ('Open office hours', -2, 'omar'),           ('Open office hours', -2, 'hannah'),
+  ('sqlx transactions as executors', -14, 'sofia'), ('sqlx transactions as executors', -14, 'kira'),
+  ('sqlx transactions as executors', -14, 'grace'),
+  ('CKA study group', -3, 'hannah'),           ('CKA study group', -3, 'kira')
+) v(t, d, h);
+
 -- Summary, so a seed run ends with something to eyeball. (Runs BEFORE FORCE is
 -- restored: afterwards the owner can't see the RLS-protected rows either.)
 SELECT 'people' AS what, count(*) FROM core.people
@@ -477,7 +700,14 @@ UNION ALL SELECT 'clearances', count(*) FROM creds.clearances
 UNION ALL SELECT 'assignments', count(*) FROM capacity.assignments
 UNION ALL SELECT 'ledger', count(*) FROM recognition.ledger
 UNION ALL SELECT 'ideas', count(*) FROM voice.ideas
-UNION ALL SELECT 'opportunities', count(*) FROM capture.opportunities;
+UNION ALL SELECT 'opportunities', count(*) FROM capture.opportunities
+UNION ALL SELECT 'pursuit links', count(*) FROM capture.pursuit_staffing
+UNION ALL SELECT 'comments', count(*) FROM capture.opportunity_comments
+UNION ALL SELECT 'saved reports', count(*) FROM reports.saved_reports
+UNION ALL SELECT 'pathway enrolments', count(*) FROM growth.person_pathways
+UNION ALL SELECT 'calendar windows', count(*) FROM capacity.calendar_windows
+UNION ALL SELECT 'peer reviews', count(*) FROM knowledge.peer_reviews
+UNION ALL SELECT 'culture events', count(*) FROM culture.events;
 
 -- ---------------------------------------------------------------------------
 -- 11. Restore FORCE row-level security (see 0b)
@@ -490,7 +720,8 @@ BEGIN
         'recognition.ledger', 'recognition.incentive_weights',
         'challenge.challenges', 'challenge.accelerators',
         'voice.ideas', 'voice.gigs',
-        'knowledge.entries', 'knowledge.documents'
+        'knowledge.entries', 'knowledge.documents',
+        'knowledge.peer_reviews', 'culture.events'
     ] LOOP
         EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', t);
     END LOOP;
