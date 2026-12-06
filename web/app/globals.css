@@ -5,17 +5,30 @@
    green) are reserved for STATUS MEANING only — never decoration — so when
    the lead sees red, it is always an operational fact.
    ========================================================================== */
+/* LIGHT AND DARK: each token is light-dark(<light>, <dark>). The browser
+   picks the side from `color-scheme`, which follows the OS setting until
+   the header toggle pins one (layout.tsx writes data-theme on <html> from
+   a cookie, so the chosen theme is in the first paint — no flash).
+   color-scheme also turns native controls (selects, date pickers,
+   scrollbars) dark, which hand-written CSS can't reach.
+   Dark values keep the same roles: status colors are lifted so they hold
+   contrast on a dark surface, and --act becomes a light blue for the same
+   reason. */
 :root {
-  --paper:   #F6F7F5;   /* cool paper gray — the room the console lives in   */
-  --surface: #FFFFFF;   /* raised surfaces: the queue, tables                 */
-  --ink:     #1C2733;   /* slate-navy text — softer than black, still crisp  */
-  --muted:   #5B6B7A;   /* secondary text                                     */
-  --line:    #D8DDE0;   /* hairlines and separations                          */
-  --act:     #24527A;   /* interactive: links, focus, current nav             */
-  --amber:   #B97C10;   /* status: expiring / waiting                         */
-  --red:     #A8402F;   /* status: expired / SPOF / coverage gap              */
-  --green:   #2E6B4F;   /* status: clear                                      */
+  color-scheme: light dark;
+  --paper:   light-dark(#F6F7F5, #12171C);   /* the room the console lives in   */
+  --surface: light-dark(#FFFFFF, #1A2129);   /* raised surfaces: queue, tables  */
+  --ink:     light-dark(#1C2733, #E3E8ED);   /* body text                       */
+  --muted:   light-dark(#5B6B7A, #97A5B2);   /* secondary text                  */
+  --line:    light-dark(#D8DDE0, #2D3741);   /* hairlines and separations       */
+  --act:     light-dark(#24527A, #82B2DE);   /* interactive: links, focus, nav  */
+  --act-ink: light-dark(#FFFFFF, #0F1B27);   /* text ON an --act background     */
+  --amber:   light-dark(#B97C10, #E2A845);   /* status: expiring / waiting      */
+  --red:     light-dark(#A8402F, #E8826F);   /* status: expired / SPOF / gap    */
+  --green:   light-dark(#2E6B4F, #66BF92);   /* status: clear                   */
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -135,13 +148,14 @@ tr:last-child td { border-bottom: none; }
 .btn {
   font: inherit;                      /* buttons don't inherit font by default */
   background: var(--act);
-  color: #fff;
+  color: var(--act-ink);
   border: 1px solid var(--act);
   border-radius: 5px;
   padding: 7px 14px;
   cursor: pointer;
 }
-.btn:hover { background: #1D4265; }
+/* Hover leans toward the text color: darker in light mode, lighter in dark. */
+.btn:hover { background: color-mix(in srgb, var(--act) 82%, var(--ink)); }
 .btn:disabled { opacity: .6; cursor: progress; }   /* cursor says "working" */
 .btn.quiet {
   background: transparent;
@@ -213,9 +227,10 @@ tr:last-child td { border-bottom: none; }
   border-radius: 3px;
   white-space: nowrap;             /* "1 of 2" must never wrap mid-phrase */
 }
-.tag.red     { color: var(--red);   background: #F6E7E4; }
-.tag.amber   { color: var(--amber); background: #F8EFDD; }
-.tag.green   { color: var(--green); background: #E3EFE8; }
+/* Tints are mixed from the status color itself, so they work in both themes. */
+.tag.red     { color: var(--red);   background: color-mix(in srgb, var(--red) 13%, var(--surface)); }
+.tag.amber   { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--surface)); }
+.tag.green   { color: var(--green); background: color-mix(in srgb, var(--green) 13%, var(--surface)); }
 .tag.neutral { color: var(--muted); background: var(--paper); }
 
 /* Secondary text inside table cells (asked-by, not-scored, and friends). */
@@ -245,6 +260,7 @@ tr:last-child td { border-bottom: none; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---- practice switcher (header, right of the nav) -------------------- */
+.nav-tools { display: inline-flex; align-items: center; gap: 12px; }
 .switcher { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
 .switcher select {
   font: inherit; font-size: 13px;
@@ -253,3 +269,24 @@ tr:last-child td { border-bottom: none; }
   background: var(--surface); color: var(--ink);
 }
 .switcher select:disabled { opacity: .6; }
+
+/* ---- theme toggle (header, far right) --------------------------------
+   Both labels are rendered; CSS shows the one that names the OTHER theme,
+   i.e. what a click will do. Doing it in CSS (not React state) means the
+   server never has to guess the OS setting, so there's no hydration
+   mismatch and no flash of the wrong label. */
+.theme-toggle {
+  font: inherit; font-size: 13px;
+  padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); color: var(--muted);
+  cursor: pointer; white-space: nowrap;
+}
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle .to-light { display: none; }
+:root[data-theme="dark"] .theme-toggle .to-dark  { display: none; }
+:root[data-theme="dark"] .theme-toggle .to-light { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle .to-dark  { display: none; }
+  :root:not([data-theme="light"]) .theme-toggle .to-light { display: inline; }
+}

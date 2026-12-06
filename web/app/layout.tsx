@@ -15,6 +15,8 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import Nav from "./Nav";
 import PracticeSwitcher from "./PracticeSwitcher";
+import ThemeToggle from "./ThemeToggle";
+import { THEME_COOKIE } from "@/lib/theme";
 import { fetchPractices, PRACTICE_COOKIE, type Practice } from "@/lib/api";
 import "./globals.css";
 
@@ -39,10 +41,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   } catch {
     practices = [];
   }
-  const current = (await cookies()).get(PRACTICE_COOKIE)?.value ?? null;
+  const jar = await cookies();
+  const current = jar.get(PRACTICE_COOKIE)?.value ?? null;
+  // Only the two known values pass through; anything else (or no cookie)
+  // leaves data-theme off so the OS setting decides.
+  const savedTheme = jar.get(THEME_COOKIE)?.value;
+  const theme = savedTheme === "light" || savedTheme === "dark" ? savedTheme : undefined;
 
   return (
-    <html lang="en" className={publicSans.variable}>
+    <html lang="en" className={publicSans.variable} data-theme={theme}>
       <body>
         <div className="wrap">
           <header className="nav">
@@ -53,7 +60,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               Footbridge Tech Practice Ops
             </Link>
             <Nav />
-            <PracticeSwitcher practices={practices} current={current} />
+            <div className="nav-tools">
+              <PracticeSwitcher practices={practices} current={current} />
+              <ThemeToggle />
+            </div>
           </header>
           <main className="main">{children}</main>
         </div>
