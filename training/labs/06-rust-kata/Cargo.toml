@@ -1,0 +1,9 @@
+# Lab 06 — Rust kata. Standard library only, so it builds offline in seconds.
+#   cargo test                       # run every exercise's tests
+#   cargo test parse_practice        # just one group (substring of test names)
+[package]
+name = "rust_kata"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]

@@ -28,6 +28,7 @@ const nav: { label: string; href?: string }[] = [
   { label: "Pipeline", href: "/pipeline" },
   { label: "Knowledge", href: "/knowledge" },
   { label: "Reports", href: "/reports" },
+  { label: "Learn", href: "/learn" },
 ];
 
 export default function Nav() {

@@ -24,3 +24,7 @@ npm-debug.log*
 
 # Local tool config (launch ports etc.)
 .claude/
+
+# Training course: each learner's own answers and lab results stay local
+training/work/
+training/.progress.json

@@ -87,7 +87,8 @@ J=(-H 'Content-Type: application/json')
 PERSON=$(curl -s "${H[@]}" "$API/api/people" | python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["id"])')
 SKILL=$(curl -s "${H[@]}" "$API/api/growth/skills" | python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["id"])')
 CERT=$(curl -s "${H[@]}" "$API/api/creds/catalog" | python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["id"])')
-IDEA=$(curl -s "${H[@]}" -H "X-Practice: $PID" "$API/api/voice/ideas" | python3 -c 'import sys,json; print([i for i in json.load(sys.stdin) if i["status"]=="open"][0]["id"])')
+# Submit a fresh idea to respond to, so every run has an open one (re-runnable).
+IDEA=$(curl -s "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"submitted_by\":\"$PERSON\",\"title\":\"Smoke idea\"}" "$API/api/voice/ideas" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 STAMP=$(date +%s)
 check "POST people"            200 "${H[@]}" "${J[@]}" -d "{\"full_name\":\"Smoke Test\",\"email\":\"smoke$STAMP@footbridge.example\"}" "$API/api/people"
 check "POST capacity/pto"      200 "${H[@]}" "${J[@]}" -d "{\"person_id\":\"$PERSON\",\"starts_on\":\"2027-03-01\",\"ends_on\":\"2027-03-03\"}" "$API/api/capacity/pto"
@@ -139,12 +140,13 @@ check "self-review -> 422"               422 "${H[@]}" -H "X-Practice: $PID" "${
 EVENT=$(curl -s "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"kind":"office_hours","title":"Smoke office hours","held_on":"2027-04-02"}' "$API/api/culture/events" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 check "POST culture/events/:id/attendance" 200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"person_ids\":[\"$PERSON\"]}" "$API/api/culture/events/$EVENT/attendance"
 check "event with bad kind -> 422"       422 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"kind":"party","title":"x","held_on":"2027-04-02"}' "$API/api/culture/events"
-ENTRY=$(curl -s "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"contributor_id\":\"$PERSON\",\"type\":\"gotcha\",\"title\":\"Smoke entry\",\"repo_path\":\"smoke.md\"}" "$API/api/knowledge/entries" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+KBTITLE="Smoke entry $(date +%s)-$RANDOM"   # unique per run, so the ledger check below is re-runnable
+ENTRY=$(curl -s "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"contributor_id\":\"$PERSON\",\"type\":\"gotcha\",\"title\":\"$KBTITLE\",\"repo_path\":\"smoke.md\"}" "$API/api/knowledge/entries" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 check "skip a review gate -> 422"        422 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"review_state":"merged"}' "$API/api/knowledge/entries/$ENTRY/state"
 check "gate 1: technical review"         200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"review_state":"technical_ok"}' "$API/api/knowledge/entries/$ENTRY/state"
 check "gate 2: sanitization"             200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"review_state":"sanitized"}' "$API/api/knowledge/entries/$ENTRY/state"
 check "merge"                            200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d '{"review_state":"merged"}' "$API/api/knowledge/entries/$ENTRY/state"
-KB=$(curl -s "${H[@]}" -H "X-Practice: $PID" "$API/api/recognition/ledger" | python3 -c "import sys,json; print(sum(1 for r in json.load(sys.stdin) if r.get('category')=='kb_contribution' and r.get('notes')=='Smoke entry'))")
+KB=$(curl -s "${H[@]}" -H "X-Practice: $PID" "$API/api/recognition/ledger" | KBTITLE="$KBTITLE" python3 -c "import os,sys,json; print(sum(1 for r in json.load(sys.stdin) if r.get('category')=='kb_contribution' and r.get('notes')==os.environ['KBTITLE']))")
 [[ "$KB" == 1 ]] && echo "  ok        merge wrote one kb_contribution ledger row" || { echo "  FAIL      merge ledger rows: $KB"; FAIL=1; }
 
 echo

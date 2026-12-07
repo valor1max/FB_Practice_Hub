@@ -426,3 +426,64 @@ tr.ft-last td { border-bottom: none; }
 }
 .ft-menu button:hover, .ft-menu button:focus { background: var(--paper); outline: none; }
 .ft-menu button:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; }
+
+/* ---- Learn: the training course ------------------------------------- */
+/* Lessons are long-form reading, so they get a narrower measure and real
+   typography; everything still uses the ten tokens, so both themes work. */
+.crumbs { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+.small { font-size: 13px; }
+.lesson { max-width: 760px; line-height: 1.65; }
+.lesson h2 { font-size: 20px; margin: 40px 0 10px; }
+.lesson h3 { font-size: 16px; margin: 28px 0 8px; }
+.lesson h4 { font-size: 15px; margin: 20px 0 6px; }
+.lesson p, .lesson ul, .lesson ol, .lesson table, .lesson pre, .lesson blockquote { margin: 0 0 14px; }
+.lesson li { margin: 3px 0; }
+.lesson code {
+  font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px;
+}
+.lesson pre {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 12px 14px; overflow-x: auto;
+}
+.lesson pre code { background: none; border: 0; padding: 0; font-size: 12.5px; }
+.lesson table { font-size: 14px; }
+.lesson td, .lesson th { vertical-align: top; }
+.lesson blockquote { border-left: 3px solid var(--line); padding: 2px 14px; color: var(--muted); }
+
+.quiz { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 14px 16px; margin: 0 0 16px; }
+.quiz-q { font-weight: 600; margin: 0 0 10px; }
+.quiz-n {
+  display: inline-block; min-width: 22px; margin-right: 8px; text-align: center;
+  color: var(--act-ink); background: var(--act); border-radius: 4px; font-size: 12px; padding: 1px 4px;
+}
+.quiz-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.quiz-opt {
+  display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left;
+  font: inherit; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer;
+}
+.quiz-opt:hover:not(:disabled) { border-color: var(--act); }
+.quiz-opt:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; }
+.quiz-opt:disabled { cursor: default; }
+.quiz-opt.right { border-color: var(--green); }
+.quiz-opt.wrong { border-color: var(--red); }
+.quiz-opt.dim { opacity: .6; }
+.quiz-letter { color: var(--muted); font-weight: 600; min-width: 1em; }
+.quiz-mark { margin-left: auto; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.quiz-opt.right .quiz-mark { color: var(--green); }
+.quiz-opt.wrong .quiz-mark { color: var(--red); }
+.quiz-why { margin-top: 10px; font-size: 14px; }
+.quiz-why.right strong { color: var(--green); }
+.quiz-why.wrong strong { color: var(--red); }
+.link-button { font: inherit; color: var(--act); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+
+.lab-status { max-width: 760px; margin-top: 36px; border-top: 1px solid var(--line); }
+.lab-status h2 { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.checks { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+.checks li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.check-mark { display: inline-block; min-width: 52px; font-weight: 600; font-size: 12px; }
+.checks .ok .check-mark { color: var(--green); }
+.checks .fail .check-mark { color: var(--red); }
+.check-detail { color: var(--muted); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 2px 0 0 52px; }
+.lesson-nav { max-width: 760px; display: flex; justify-content: space-between; gap: 16px; margin: 40px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
