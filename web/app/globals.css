@@ -68,31 +68,98 @@ a:hover { text-decoration: underline; }
   font-size: 17px;
   color: var(--ink);
 }
+.nav .wordmark { white-space: nowrap; flex-shrink: 0; }
 .nav .wordmark:hover { text-decoration: none; color: var(--act); }
 
-/* The inner <nav> rendered by Nav.tsx. Scrolls horizontally on narrow
-   screens rather than wrapping into a second row that shifts the page. */
-.nav nav {
+/* The inner <nav> rendered by Nav.tsx: Today and My page as links, then
+   three group buttons that open a full-width panel under the header (a
+   "mega menu"). The panel is positioned against the HEADER (.nav is the
+   positioned ancestor), so it spans the page, not the button's width. */
+.nav { position: relative; z-index: 20; }
+.nav nav.mega {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 2px;
-  overflow-x: auto;
 }
-.nav nav a,
-.nav nav .soon {
+.nav-top {
+  font: inherit;
   color: var(--muted);
-  padding: 6px 10px;
+  background: none;
+  border: 0;
+  padding: 6px 8px;
   border-radius: 4px;
   white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.nav nav a:hover { color: var(--ink); background: var(--paper); text-decoration: none; }
-/* The current page: darker, heavier, and on a tinted chip. Three cues, so
-   it survives both grayscale and a quick glance. */
-.nav nav a.current {
+.nav-top:hover, .nav-top.open { color: var(--ink); background: var(--paper); text-decoration: none; }
+/* The current page (or the group holding it): darker, heavier, and on a
+   tinted chip. Three cues, so it survives both grayscale and a quick glance. */
+.nav-top.current { color: var(--ink); font-weight: 600; background: var(--paper); }
+
+/* Five items plus the switcher only just fit a 1280px laptop. Below that
+   width the switcher's "Practice" word goes (visually only: it stays the
+   select's accessible name), which keeps the header to one line. */
+@media (max-width: 1360px) {
+  .nav { gap: 20px; }
+  .switcher > span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+
+.mega-caret {
+  width: 6px; height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .15s ease;
+}
+.mega-trigger.open .mega-caret { transform: translateY(1px) rotate(225deg); }
+
+.mega-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 18px 40px 22px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 12px 24px -12px rgb(0 0 0 / .25);
+  animation: mega-in .12s ease-out;
+}
+@keyframes mega-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .mega-panel { animation: none; }
+  .mega-caret { transition: none; }
+}
+.mega-title {
+  font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 10px 10px;
+}
+.mega-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 12px;
+  max-width: 980px;
+}
+.mega-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px;
+  border-radius: 6px;
   color: var(--ink);
-  font-weight: 600;
-  background: var(--paper);
 }
-.nav nav .soon { opacity: .5; cursor: default; }
+.mega-item:hover { background: var(--paper); text-decoration: none; }
+.mega-item.current { background: var(--paper); box-shadow: inset 3px 0 0 var(--act); }
+.mega-label { font-weight: 600; color: var(--act); }
+.mega-blurb { font-size: 13px; color: var(--muted); line-height: 1.4; }
 
 .main { padding: 32px 40px; max-width: 980px; }
 
@@ -135,10 +202,11 @@ tr:last-child td { border-bottom: none; }
               border-radius: 6px; padding: 14px 16px; color: var(--red); }
 
 @media (max-width: 720px) {
-  /* The header is already horizontal; on narrow screens just tighten the
-     padding and let the nav scroll sideways within itself. */
-  .nav { padding: 12px 16px; gap: 12px; }
+  /* On narrow screens tighten the padding and let the header wrap: the
+     group buttons drop under the wordmark rather than scrolling. */
+  .nav { padding: 12px 16px; gap: 12px; flex-wrap: wrap; }
   .nav .wordmark { font-size: 15px; }
+  .mega-panel { padding: 14px 16px 18px; }
   .main { padding: 20px 16px; }
 }
 
