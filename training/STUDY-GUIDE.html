@@ -36,7 +36,7 @@ strong em, em strong { color: inherit; }
 </head>
 <body>
 <h1 id="practiceops-engineering-course-study-guide">PracticeOps Engineering Course: Study Guide</h1>
-<p><em>Every lesson in one place, for reading away from the keyboard. Generated 2026-12-06
+<p><em>Every lesson in one place, for reading away from the keyboard. Generated 2026-12-10
 from <code>training/lessons/</code>; rebuild with <code>node training/build-guide.mjs</code>.</em></p>
 <p><strong>How to use this guide.</strong> Each lesson has the same shape: what you&#39;ll be able
 to do, the ideas with real code from PracticeOps, key terms, self-check
@@ -1660,7 +1660,7 @@ migrate as the API login, and the split is doing its job.</p>
 <h3 id="writing-a-good-migration">Writing a good migration</h3>
 <p>A migration in this repo has a recognizable shape:</p>
 <pre><code class="language-sql">-- ============================================================================
--- 0013_something.sql — one line on what and why
+-- 0014_something.sql — one line on what and why
 -- ============================================================================
 -- Longer notes: the problem, the decision, anything surprising.
 
@@ -1846,10 +1846,10 @@ grep -n &quot;NO FORCE\|FORCE ROW&quot; db/seed/demo.sql
 <li>C. Delete the migration and re-run</li>
 <li>D. Edit _sqlx_migrations to match</li>
 </ul>
-<p><strong>2. You add 0013_x.sql and restart the already-built API binary without rebuilding. What happens?</strong></p>
+<p><strong>2. You add 0014_x.sql and restart the already-built API binary without rebuilding. What happens?</strong></p>
 <ul>
 <li>A. The migration runs</li>
-<li>B. Nothing; the binary still embeds only 0001–0012</li>
+<li>B. Nothing; the binary still embeds only 0001–0013</li>
 <li>C. The API crashes</li>
 <li>D. sqlx reads the new file at runtime</li>
 </ul>
@@ -1874,7 +1874,7 @@ grep -n &quot;NO FORCE\|FORCE ROW&quot; db/seed/demo.sql
 <li>C. Seeds run faster</li>
 <li>D. sqlx forbids INSERT</li>
 </ul>
-<p><strong>6. After you switch back to main, the API says &#39;migration 13 was previously applied but is missing&#39;. What happened?</strong></p>
+<p><strong>6. After you switch back to main, the API says &#39;migration 14 was previously applied but is missing&#39;. What happened?</strong></p>
 <ul>
 <li>A. The file was corrupted</li>
 <li>B. The database has a migration your current code doesn&#39;t include</li>
@@ -1886,7 +1886,7 @@ grep -n &quot;NO FORCE\|FORCE ROW&quot; db/seed/demo.sql
 <ol>
 <li><p><code>git switch -c learn/study-log</code> (if you haven&#39;t).</p>
 </li>
-<li><p>Create <code>db/migrations/0013_study_log.sql</code> defining <code>growth.study_sessions</code>:</p>
+<li><p>Create <code>db/migrations/0014_study_log.sql</code> defining <code>growth.study_sessions</code>:</p>
 <table>
 <thead>
 <tr>
@@ -4805,11 +4805,11 @@ modules).</p>
 <h2 id="lesson-05-migrations-seed-data-and-change-discipline">Lesson 05: Migrations, seed data and change discipline</h2>
 <ol>
 <li><strong>B.</strong> Leave it, or fix it in a new migration; never edit an applied file<br>Even a comment changes the checksum, and the API refuses to start. Applied migrations are permanent history.</li>
-<li><strong>B.</strong> Nothing; the binary still embeds only 0001–0012<br>migrate! embeds the directory at compile time. A rebuild (cargo run/build, triggered by build.rs) is needed to include the new file.</li>
+<li><strong>B.</strong> Nothing; the binary still embeds only 0001–0013<br>migrate! embeds the directory at compile time. A rebuild (cargo run/build, triggered by build.rs) is needed to include the new file.</li>
 <li><strong>B.</strong> Migrations need the owner&#39;s privileges, and the serving login is deliberately least-privilege<br>practiceops_api owns nothing and can&#39;t create schemas or tables. Migrations run once as the owner (a Job on the cluster); servers set SKIP_MIGRATIONS=true.</li>
 <li><strong>B.</strong> The table owner bypasses the policies<br>Without FORCE, the owner is exempt from its own table&#39;s policies. FORCE keeps even the owner inside the rules, which is how the bugs in 0009 were found.</li>
 <li><strong>B.</strong> Migrations run in every environment; demo data must never reach a real one<br>Anything in db/migrations ships to production. The seed script is separate and refuses non-localhost databases.</li>
-<li><strong>B.</strong> The database has a migration your current code doesn&#39;t include<br>The database recorded migration 13 from your branch. Either switch back to the branch, or remove that migration&#39;s objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log).</li>
+<li><strong>B.</strong> The database has a migration your current code doesn&#39;t include<br>The database recorded migration 14 from your branch. Either switch back to the branch, or remove that migration&#39;s objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log).</li>
 </ol>
 <h2 id="lesson-06-rust-fundamentals-for-this-codebase">Lesson 06: Rust fundamentals for this codebase</h2>
 <ol>

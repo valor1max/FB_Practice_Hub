@@ -10,17 +10,22 @@
 // plain "you need the clearance role" note instead of failing entirely. That's
 // the one place in the console where partial data is the right answer.
 
+import Link from "next/link";
 import {
   fetchCerts,
+  fetchCertHolders,
   fetchCatalog,
   fetchClearances,
   fetchPeople,
   type Clearance,
+  type PersonCert,
 } from "@/lib/api";
 import { PageHead, LoadError, Empty, Tag, shortDate } from "@/lib/ui";
 import QuickForm from "../QuickForm";
 import { recordCert, setClearance, runExpiryCheck } from "./actions";
 import FilterTable from "@/app/FilterTable";
+import CertFile from "./CertFile";
+import { isUuid } from "@/lib/write";
 
 export const dynamic = "force-dynamic";
 
@@ -45,13 +50,42 @@ function daysLabel(days: number | null): string {
   return ` (${days}d)`;
 }
 
-export default async function CredentialsPage() {
+/** Statuses that mean the person actually holds the cert today. */
+const HELD = new Set(["current", "delta", "expiring"]);
+
+/** The Proof cell: attached file (view / replace / delete) or an Attach button. */
+function Proof({ c }: { c: PersonCert }) {
+  return (
+    <CertFile
+      info={{
+        id: c.id,
+        label: `${c.full_name} · ${c.vendor} ${c.cert}`,
+        fileName: c.file_name,
+        fileType: c.file_type,
+        fileSize: c.file_size,
+        uploadedAt: c.file_uploaded_at,
+      }}
+    />
+  );
+}
+
+export default async function CredentialsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // ?cert=<catalog id> answers "who has this cert?". Next 16: a Promise.
+  const rawCert = (await searchParams).cert;
+  const certFilter = typeof rawCert === "string" && isUuid(rawCert) ? rawCert : null;
   try {
-    const [certs, catalog, people] = await Promise.all([
+    const [certs, catalog, people, holders] = await Promise.all([
       fetchCerts(),
       fetchCatalog(),
       fetchPeople(),
+      certFilter ? fetchCertHolders(certFilter) : Promise.resolve(null),
     ]);
+    const filtered = certFilter ? catalog.find((c) => c.id === certFilter) ?? null : null;
+    const heldCount = holders?.filter((h) => HELD.has(h.status)).length ?? 0;
 
     let clearances: Clearance[] | null = null;
     let clearanceNote: string | null = null;
@@ -93,13 +127,55 @@ export default async function CredentialsPage() {
           ]}
         />
 
+        <h2 id="holders">Who holds a certification</h2>
+        <form className="holders-form" action="/credentials#holders" method="get">
+          <label htmlFor="cert-filter" className="muted">Certification</label>
+          <select id="cert-filter" name="cert" defaultValue={certFilter ?? ""} required>
+            <option value="" disabled>Choose a certification…</option>
+            {catalog.map((c) => (
+              <option key={c.id} value={c.id}>{c.vendor} {c.name}</option>
+            ))}
+          </select>
+          <button type="submit" className="btn small">Show holders</button>
+          {certFilter && <Link href="/credentials" className="small">Clear</Link>}
+        </form>
+        {holders && (
+          holders.length === 0 ? (
+            <Empty>Nobody has a record for {filtered ? `${filtered.vendor} ${filtered.name}` : "that certification"}.</Empty>
+          ) : (
+            <>
+              <p className="muted small">
+                {heldCount} {heldCount === 1 ? "person holds" : "people hold"}{" "}
+                {filtered ? `${filtered.vendor} ${filtered.name}` : "it"} (current, delta or expiring)
+                {holders.length > heldCount && <>; {holders.length - heldCount} more working toward it or lapsed</>}.
+              </p>
+              <FilterTable>
+                <thead>
+                  <tr><th>Person</th><th>Status</th><th>Earned</th><th>Expires</th><th>Proof</th></tr>
+                </thead>
+                <tbody>
+                  {holders.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.full_name}</td>
+                      <td><Tag tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status.replace("_", " ")}</Tag></td>
+                      <td>{shortDate(c.earned_on)}</td>
+                      <td>{c.expires_on ? <>{shortDate(c.expires_on)}{daysLabel(c.days_left)}</> : <span className="muted">doesn&apos;t expire</span>}</td>
+                      <td><Proof c={c} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </FilterTable>
+            </>
+          )
+        )}
+
         <h2>Needs action</h2>
         {needsAction.length === 0 ? (
           <Empty>Every certification on file is current.</Empty>
         ) : (
           <FilterTable>
             <thead>
-              <tr><th>Person</th><th>Certification</th><th>Status</th><th>Expiry</th><th>Notes</th></tr>
+              <tr><th>Person</th><th>Certification</th><th>Status</th><th>Expiry</th><th>Notes</th><th>Proof</th></tr>
             </thead>
             <tbody>
               {needsAction.map((c) => (
@@ -109,6 +185,7 @@ export default async function CredentialsPage() {
                   <td><Tag tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</Tag></td>
                   <td>{shortDate(c.expires_on)}{daysLabel(c.days_left)}</td>
                   <td className="muted">{c.notes || "—"}</td>
+                  <td><Proof c={c} /></td>
                 </tr>
               ))}
             </tbody>
@@ -128,7 +205,7 @@ export default async function CredentialsPage() {
         ) : (
           <FilterTable>
             <thead>
-              <tr><th>Person</th><th>Certification</th><th>Status</th><th>Earned</th><th>Expires</th></tr>
+              <tr><th>Person</th><th>Certification</th><th>Status</th><th>Earned</th><th>Expires</th><th>Proof</th></tr>
             </thead>
             <tbody>
               {register.map((c) => (
@@ -138,6 +215,7 @@ export default async function CredentialsPage() {
                   <td><Tag tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status.replace("_", " ")}</Tag></td>
                   <td>{shortDate(c.earned_on)}</td>
                   <td>{c.expires_on ? shortDate(c.expires_on) : <span className="muted">doesn&apos;t expire</span>}</td>
+                  <td><Proof c={c} /></td>
                 </tr>
               ))}
             </tbody>
@@ -160,7 +238,10 @@ export default async function CredentialsPage() {
                   <td>{c.valid_months ? `${c.valid_months} months` : "No expiry"}</td>
                   {/* Zero holders of a cert a pursuit needs is a staffing risk;
                       the word says it, the color reinforces it. */}
-                  <td>{c.holders === 0 ? <Tag tone="amber">none</Tag> : c.holders}</td>
+                  <td>
+                    {c.holders === 0 ? <Tag tone="amber">none</Tag>
+                      : <Link href={`/credentials?cert=${c.id}#holders`} title="Show who holds it">{c.holders}</Link>}
+                  </td>
                 </tr>
               ))}
             </tbody>

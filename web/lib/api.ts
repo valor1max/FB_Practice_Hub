@@ -316,6 +316,11 @@ export interface PersonCert {
   vendor: string; cert: string; status: string;
   earned_on: string | null; expires_on: string | null;
   days_left: number | null; notes: string;
+  /** The attached proof (migration 0013). All null when nothing is attached. */
+  file_name: string | null;
+  file_type: "application/pdf" | "image/png" | "image/jpeg" | null;
+  file_size: number | null;
+  file_uploaded_at: string | null;
 }
 export interface Clearance {
   person_id: string; full_name: string; level: string; has_poly: boolean;
@@ -324,6 +329,9 @@ export interface Clearance {
 }
 export const fetchCatalog    = () => get<CatalogEntry[]>("/api/creds/catalog");
 export const fetchCerts      = () => get<PersonCert[]>("/api/creds/certs");
+/** Everyone with a record for one cert (any status), for "who holds X?". */
+export const fetchCertHolders = (certId: string) =>
+  get<PersonCert[]>(`/api/creds/certs?cert_id=${encodeURIComponent(certId)}`);
 // 401 unless DEV_ROLES (later: the token) carries the clearance role. The
 // Credentials page catches that and says so instead of failing the page.
 export const fetchClearances = () => get<Clearance[]>("/api/creds/clearances");

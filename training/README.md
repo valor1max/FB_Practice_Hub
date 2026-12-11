@@ -76,9 +76,9 @@ Google Chrome is installed, `training/STUDY-GUIDE.pdf`. The build uses
 
 ## Undoing the labs
 
-The labs add a migration (`0013_study_log.sql`). Before switching back to
+The labs add a migration (`0014_study_log.sql`). Before switching back to
 `main`, remove it from the database, or the API will refuse to start
-("migration 13 was previously applied but is missing"):
+("migration 14 was previously applied but is missing"):
 
 ```bash
 node training/check.mjs reset-db

@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0013_study_log.sql — study sessions toward a cert (training capstone)
+-- 0014_study_log.sql — study sessions toward a cert (training capstone)
 -- ============================================================================
 -- Practitioners log time spent studying, optionally toward a cert in the
 -- catalog. Practice-run data: each session belongs to the practice it was

@@ -76,7 +76,7 @@ A migration in this repo has a recognizable shape:
 
 ```sql
 -- ============================================================================
--- 0013_something.sql — one line on what and why
+-- 0014_something.sql — one line on what and why
 -- ============================================================================
 -- Longer notes: the problem, the decision, anything surprising.
 
@@ -208,7 +208,7 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 ```
 
 ```quiz
-{"q": "You add 0013_x.sql and restart the already-built API binary without rebuilding. What happens?", "options": ["The migration runs", "Nothing; the binary still embeds only 0001–0012", "The API crashes", "sqlx reads the new file at runtime"], "answer": 1, "why": "migrate! embeds the directory at compile time. A rebuild (cargo run/build, triggered by build.rs) is needed to include the new file."}
+{"q": "You add 0014_x.sql and restart the already-built API binary without rebuilding. What happens?", "options": ["The migration runs", "Nothing; the binary still embeds only 0001–0013", "The API crashes", "sqlx reads the new file at runtime"], "answer": 1, "why": "migrate! embeds the directory at compile time. A rebuild (cargo run/build, triggered by build.rs) is needed to include the new file."}
 ```
 
 ```quiz
@@ -224,7 +224,7 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 ```
 
 ```quiz
-{"q": "After you switch back to main, the API says 'migration 13 was previously applied but is missing'. What happened?", "options": ["The file was corrupted", "The database has a migration your current code doesn't include", "Postgres lost data", "The checksum changed"], "answer": 1, "why": "The database recorded migration 13 from your branch. Either switch back to the branch, or remove that migration's objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log)."}
+{"q": "After you switch back to main, the API says 'migration 14 was previously applied but is missing'. What happened?", "options": ["The file was corrupted", "The database has a migration your current code doesn't include", "Postgres lost data", "The checksum changed"], "answer": 1, "why": "The database recorded migration 14 from your branch. Either switch back to the branch, or remove that migration's objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log)."}
 ```
 
 ## Lab 05: Study log, part 1: the migration
@@ -232,7 +232,7 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 **Goal:** create a practice-scoped, least-privilege table for study sessions.
 
 1. `git switch -c learn/study-log` (if you haven't).
-2. Create `db/migrations/0013_study_log.sql` defining `growth.study_sessions`:
+2. Create `db/migrations/0014_study_log.sql` defining `growth.study_sessions`:
 
    | Column | Type and rules |
    |---|---|

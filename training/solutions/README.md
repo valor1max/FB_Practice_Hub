@@ -7,7 +7,7 @@ and the checker is the judge, not these files.
 |---|---|
 | 02 | `02-sql/q1.sql` … `q5.sql` |
 | 03 | `03-sql/q1.sql` … `q5.sql` |
-| 05 | `db/migrations/0013_study_log.sql` |
+| 05 | `db/migrations/0014_study_log.sql` |
 | 06 | `rust-kata/lib.rs` (copy over `training/labs/06-rust-kata/src/lib.rs`) |
 | 07–09 | `api/routes/study.rs` (all three steps, final form) |
 | 10 | the catalog source and test below |

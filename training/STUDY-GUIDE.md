@@ -1,6 +1,6 @@
 # PracticeOps Engineering Course: Study Guide
 
-*Every lesson in one place, for reading away from the keyboard. Generated 2026-12-06
+*Every lesson in one place, for reading away from the keyboard. Generated 2026-12-10
 from `training/lessons/`; rebuild with `node training/build-guide.mjs`.*
 
 **How to use this guide.** Each lesson has the same shape: what you'll be able
@@ -1462,7 +1462,7 @@ A migration in this repo has a recognizable shape:
 
 ```sql
 -- ============================================================================
--- 0013_something.sql — one line on what and why
+-- 0014_something.sql — one line on what and why
 -- ============================================================================
 -- Longer notes: the problem, the decision, anything surprising.
 
@@ -1599,10 +1599,10 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 - D. Edit _sqlx_migrations to match
 
 
-**2. You add 0013_x.sql and restart the already-built API binary without rebuilding. What happens?**
+**2. You add 0014_x.sql and restart the already-built API binary without rebuilding. What happens?**
 
 - A. The migration runs
-- B. Nothing; the binary still embeds only 0001–0012
+- B. Nothing; the binary still embeds only 0001–0013
 - C. The API crashes
 - D. sqlx reads the new file at runtime
 
@@ -1631,7 +1631,7 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 - D. sqlx forbids INSERT
 
 
-**6. After you switch back to main, the API says 'migration 13 was previously applied but is missing'. What happened?**
+**6. After you switch back to main, the API says 'migration 14 was previously applied but is missing'. What happened?**
 
 - A. The file was corrupted
 - B. The database has a migration your current code doesn't include
@@ -1644,7 +1644,7 @@ grep -n "NO FORCE\|FORCE ROW" db/seed/demo.sql
 **Goal:** create a practice-scoped, least-privilege table for study sessions.
 
 1. `git switch -c learn/study-log` (if you haven't).
-2. Create `db/migrations/0013_study_log.sql` defining `growth.study_sessions`:
+2. Create `db/migrations/0014_study_log.sql` defining `growth.study_sessions`:
 
    | Column | Type and rules |
    |---|---|
@@ -4441,7 +4441,7 @@ modules).
 
 1. **B.** Leave it, or fix it in a new migration; never edit an applied file  
    Even a comment changes the checksum, and the API refuses to start. Applied migrations are permanent history.
-2. **B.** Nothing; the binary still embeds only 0001–0012  
+2. **B.** Nothing; the binary still embeds only 0001–0013  
    migrate! embeds the directory at compile time. A rebuild (cargo run/build, triggered by build.rs) is needed to include the new file.
 3. **B.** Migrations need the owner's privileges, and the serving login is deliberately least-privilege  
    practiceops_api owns nothing and can't create schemas or tables. Migrations run once as the owner (a Job on the cluster); servers set SKIP_MIGRATIONS=true.
@@ -4450,7 +4450,7 @@ modules).
 5. **B.** Migrations run in every environment; demo data must never reach a real one  
    Anything in db/migrations ships to production. The seed script is separate and refuses non-localhost databases.
 6. **B.** The database has a migration your current code doesn't include  
-   The database recorded migration 13 from your branch. Either switch back to the branch, or remove that migration's objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log).
+   The database recorded migration 14 from your branch. Either switch back to the branch, or remove that migration's objects and its _sqlx_migrations row (node training/check.mjs reset-db does that for the study log).
 
 ## Lesson 06: Rust fundamentals for this codebase
 

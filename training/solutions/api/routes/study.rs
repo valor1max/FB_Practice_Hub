@@ -2,7 +2,7 @@
 //! (Training capstone: labs 07, 08 and 09 build this file in three steps.)
 //!
 //! Practice-run data: growth.study_sessions carries practice_id and the
-//! practice_scope RLS policy (migration 0013), so every query here runs
+//! practice_scope RLS policy (migration 0014), so every query here runs
 //! inside db::scoped() and sees only the selected practice.
 //!
 //! To install this reference solution:

@@ -253,7 +253,7 @@ const LABS = {
 
   async "05"(lab) {
     if (!OWNER_URL || !APP_URL) throw new Stop("Set OWNER_DATABASE_URL and DATABASE_URL in .env.");
-    lab.expect(existsSync(join(ROOT, "db/migrations/0013_study_log.sql")), "db/migrations/0013_study_log.sql exists");
+    lab.expect(existsSync(join(ROOT, "db/migrations/0014_study_log.sql")), "db/migrations/0014_study_log.sql exists");
     const exists = psqlValue(OWNER_URL, "SELECT to_regclass('growth.study_sessions') IS NOT NULL;") === "t";
     if (!lab.expect(exists, "table growth.study_sessions exists", "Apply the migration as the owner (see step 3).")) throw new Stop();
     const cols = Object.fromEntries(psqlValue(OWNER_URL, `SELECT column_name, data_type || '|' || is_nullable || '|' || coalesce(column_default, '')
@@ -557,9 +557,9 @@ function resetDb() {
     console.error(red(`Refusing: ${host} isn't a local database. On a shared database, fix forward with a new migration.`));
     process.exit(1);
   }
-  const r = psql(OWNER_URL, "BEGIN;\nDROP TABLE IF EXISTS growth.study_sessions;\nDELETE FROM _sqlx_migrations WHERE version = 13;\nCOMMIT;\n");
+  const r = psql(OWNER_URL, "BEGIN;\nDROP TABLE IF EXISTS growth.study_sessions;\nDELETE FROM _sqlx_migrations WHERE version = 14;\nCOMMIT;\n");
   if (r.code !== 0) { console.error(red(r.err)); process.exit(1); }
-  console.log(green("Removed growth.study_sessions and migration 13's record. Fix the file and apply it again."));
+  console.log(green("Removed growth.study_sessions and migration 14's record. Fix the file and apply it again."));
 }
 
 const arg = (process.argv[2] || "").trim();

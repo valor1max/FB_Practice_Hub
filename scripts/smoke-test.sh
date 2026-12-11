@@ -95,6 +95,15 @@ check "POST capacity/pto"      200 "${H[@]}" "${J[@]}" -d "{\"person_id\":\"$PER
 check "POST creds/certs"       200 "${H[@]}" "${J[@]}" -d "{\"person_id\":\"$PERSON\",\"cert_id\":\"$CERT\",\"status\":\"current\",\"earned_on\":\"2026-11-01\"}" "$API/api/creds/certs"
 check "POST creds/clearances"  200 "${H[@]}" "${J[@]}" -d "{\"person_id\":\"$PERSON\",\"level\":\"secret\",\"facility_access\":[\"HQ\"]}" "$API/api/creds/clearances"
 check "POST creds/expiry-run"  200 "${H[@]}" -X POST "$API/api/creds/expiry-run"
+# Proof-of-certification file on the cert just recorded: attach, view, refuse, delete.
+PC=$(curl -s "${H[@]}" "$API/api/creds/certs?person_id=$PERSON&cert_id=$CERT" | python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["id"])')
+PDF=(--data-binary $'%PDF-1.4\n%%EOF\n')
+check "PUT  creds/certs/:id/file (pdf)"     200 "${H[@]}" -X PUT "${PDF[@]}" "$API/api/creds/certs/$PC/file?name=smoke.pdf"
+check "GET  creds/certs/:id/file"           200 "${H[@]}" "$API/api/creds/certs/$PC/file"
+check "PUT  cert file, svg -> 422"          422 "${H[@]}" -X PUT --data-binary '<svg/>' "$API/api/creds/certs/$PC/file"
+check "PUT  cert file as member -> 401"     401 -H 'X-Dev-User: x@y' -X PUT "${PDF[@]}" "$API/api/creds/certs/$PC/file"
+check "DELETE creds/certs/:id/file"         204 "${H[@]}" -X DELETE "$API/api/creds/certs/$PC/file"
+check "DELETE cert file again -> 404"       404 "${H[@]}" -X DELETE "$API/api/creds/certs/$PC/file"
 check "POST growth/matrix"     200 "${H[@]}" "${J[@]}" -d "{\"person_id\":\"$PERSON\",\"skill_id\":\"$SKILL\",\"level\":3}" "$API/api/growth/matrix"
 check "POST recognition/ledger" 200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"person_id\":\"$PERSON\",\"category\":\"peer_kudos\",\"notes\":\"smoke\"}" "$API/api/recognition/ledger"
 check "POST voice/ideas/:id/respond" 200 "${H[@]}" -H "X-Practice: $PID" "${J[@]}" -d "{\"status\":\"accepted\",\"response\":\"Yes — smoke test\",\"responded_by\":\"$PERSON\"}" "$API/api/voice/ideas/$IDEA/respond"

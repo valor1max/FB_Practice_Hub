@@ -487,3 +487,34 @@ tr.ft-last td { border-bottom: none; }
 .checks .fail .check-mark { color: var(--red); }
 .check-detail { color: var(--muted); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 2px 0 0 52px; }
 .lesson-nav { max-width: 760px; display: flex; justify-content: space-between; gap: 16px; margin: 40px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
+
+/* ---- Credentials: proof-of-certification files ----------------------
+   The cell shows a tag; the viewer is a native <dialog> (showModal gives
+   focus trapping, Esc to close and a backdrop for free). */
+.proof-link { text-decoration: none; }
+.proof-dialog {
+  width: min(880px, 94vw);
+  max-height: 92vh;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.proof-dialog::backdrop { background: rgb(10 15 20 / .55); }
+.proof-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.proof-view {
+  display: flex; justify-content: center; align-items: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 240px;
+}
+.proof-view img { max-width: 100%; max-height: 68vh; object-fit: contain; display: block; }
+.proof-view iframe { width: 100%; height: 68vh; border: 0; }
+.proof-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.proof-actions a.btn { text-decoration: none; }
+.btn.quiet.danger { color: var(--red); }
+.btn.quiet.danger:hover { border-color: var(--red); }
+.holders-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.holders-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); min-width: 260px; }

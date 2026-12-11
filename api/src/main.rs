@@ -141,9 +141,12 @@ async fn main() -> anyhow::Result<()> {
         // first. Read bottom-up: CORS answers preflights, then the trace span
         // opens, then the timeout clock starts, then the body limit applies.
         //
-        // 1 MiB is generous for JSON forms and report specs; an upload path
-        // (proposal storage) would get its own, larger limit on its own route.
+        // 1 MiB is generous for JSON forms and report specs. Upload routes get
+        // their own, larger limit on their own router (merged just below).
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        // Added AFTER the 1 MiB layer, so it isn't wrapped by it: the cert
+        // file routes carry their own 10 MiB limit (routes/creds.rs).
+        .merge(routes::creds::file_router())
         // A handler that hasn't answered in 30s gets a 408 instead of holding
         // a pool connection forever. (The report engine also sets a 10s
         // statement_timeout in Postgres; this is the outer backstop.)
@@ -176,7 +179,7 @@ fn cors(origins: &[String]) -> CorsLayer {
     let list: Vec<HeaderValue> = origins.iter().filter_map(|o| o.parse().ok()).collect();
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(list))
-        .allow_methods([Method::GET, Method::POST, Method::PATCH])
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::DELETE])
         .allow_headers([
             header::CONTENT_TYPE,
             header::AUTHORIZATION,
