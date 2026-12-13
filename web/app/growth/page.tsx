@@ -115,7 +115,7 @@ export default async function GrowthPage() {
           ]}
         />
 
-        <h2>Single points of failure</h2>
+        <h2 id="spof">Single points of failure</h2>
         {spof.length === 0 ? (
           <Empty>
             No skill depends on a single person. Worth re-checking whenever someone
@@ -144,7 +144,7 @@ export default async function GrowthPage() {
           </FilterTable>
         )}
 
-        <h2>Check-ins</h2>
+        <h2 id="check-ins">Check-ins</h2>
         {checkIns.length === 0 ? (
           <Empty>
             No 1:1s logged yet. The latest check-in per person appears here with

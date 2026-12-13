@@ -69,7 +69,14 @@ export interface AttentionItem {
   kind: "cert_expired" | "cert_expiring" | "spof" | "idea_unanswered" | "coverage_gap" | "one_on_one_overdue";
   severity: "red" | "amber";
   title: string;
+  /** One line: the fact that makes it urgent. */
   detail: string;
+  /** Supporting facts, shown when the item is expanded. */
+  facts: { label: string; value: string }[];
+  /** The recommended next step. */
+  action: string;
+  /** Where in the console to act on it. */
+  link: { href: string; label: string };
 }
 export interface Dashboard {
   counts: {

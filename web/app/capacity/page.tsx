@@ -81,7 +81,7 @@ export default async function CapacityPage() {
           ]}
         />
 
-        <h2>Coverage gaps</h2>
+        <h2 id="coverage-gaps">Coverage gaps</h2>
         {gaps.length === 0 ? (
           <Empty>No projects drop below their coverage floor in the next 90 days.</Empty>
         ) : (

@@ -84,7 +84,7 @@ export default async function VoicePage() {
           ]}
         />
 
-        <h2>Awaiting a response</h2>
+        <h2 id="awaiting">Awaiting a response</h2>
         {waiting.length === 0 ? (
           <Empty>Nothing is waiting. Every idea submitted has had an answer.</Empty>
         ) : (

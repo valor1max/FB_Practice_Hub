@@ -161,7 +161,13 @@ a:hover { text-decoration: underline; }
 .mega-label { font-weight: 600; color: var(--act); }
 .mega-blurb { font-size: 13px; color: var(--muted); line-height: 1.4; }
 
-.main { padding: 32px 40px; max-width: 980px; }
+/* FULL WIDTH: tables, the queue and the counts use the whole window, so
+   wide tables stop wrapping every cell into three lines. What stays narrow
+   is PROSE (lines past ~80 characters get hard to read) and short FORMS,
+   which keep their own max-widths further down. */
+.main { padding: 32px 40px; }
+.main > p, .date, .note { max-width: 80ch; }
+.mega-list { max-width: none; }
 
 /* ---- attention queue (the one bold element) ------------------------- */
 .queue { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
@@ -175,8 +181,50 @@ a:hover { text-decoration: underline; }
 .queue-item .bar { border-radius: 2px; }
 .queue-item.red   .bar { background: var(--red); }
 .queue-item.amber .bar { background: var(--amber); }
-.queue-item h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
-.queue-item p  { margin: 0; color: var(--muted); font-size: 14px; }
+
+/* Today's queue: a heading that says what it's for, a summary of how much
+   is in it, and a box capped at about a third of the window that scrolls
+   inside itself. Expanding an item raises the cap so its details fit. */
+.queue-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 0 0 4px; }
+.queue-head h2 { margin: 0; }
+.queue-summary { font-size: 13px; color: var(--muted); }
+.queue-purpose { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 100ch; }
+.queue-scroll { max-height: max(33vh, 240px); overflow-y: auto; overscroll-behavior: contain; }
+.queue-scroll.has-open { max-height: max(60vh, 420px); }
+.queue-scroll .queue-item { padding: 0 16px 0 16px; gap: 14px; }
+.queue-scroll .bar { margin: 10px 0; }
+.queue-body { min-width: 0; }
+.queue-toggle {
+  font: inherit; color: inherit; text-align: left;
+  width: 100%;
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px 0;
+  background: none; border: 0; cursor: pointer;
+}
+.queue-toggle:hover .queue-title { color: var(--act); }
+.queue-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.queue-title { font-size: 15px; font-weight: 600; }
+/* Collapsed: one line each, so more items fit; expanded: the whole line. */
+.queue-detail { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-item.open .queue-detail { white-space: normal; }
+.queue-item.open { background: color-mix(in srgb, var(--paper) 55%, var(--surface)); }
+.queue-chevron {
+  flex: none; width: 8px; height: 8px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform .15s ease;
+}
+.queue-item.open .queue-chevron { transform: rotate(225deg) translate(-2px, -2px); }
+.queue-more { padding: 2px 0 14px; }
+.queue-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 24px; margin: 4px 0 12px;
+}
+.queue-facts dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.queue-facts dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.queue-action { margin: 0 0 10px; font-size: 14px; max-width: 80ch; }
+.queue-more .btn { text-decoration: none; display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .queue-chevron { transition: none; } }
 .queue-empty { padding: 28px 16px; color: var(--green); font-weight: 600; }
 
 /* ---- quiet supporting pieces ---------------------------------------- */

@@ -3,7 +3,8 @@
 // STRUCTURE (mirrors the design brief):
 //   1. Header: practice name + date. Quiet.
 //   2. ATTENTION QUEUE — the one bold element. Pre-ranked by the API;
-//      this component renders, it does not decide (see dashboard.rs for why).
+//      this page renders, it does not decide (see dashboard.rs for why).
+//      AttentionQueue.tsx is the client island that expands items.
 //   3. Counts strip + roster table. Supporting cast, deliberately plain.
 //
 // LEARNING NOTES:
@@ -14,24 +15,11 @@
 //   as long as the slowest call, not the sum.
 // * The try/catch renders a usable failure state naming the actual problem
 //   (usually: API not running). Error states are directions, not apologies.
-import { fetchDashboard, fetchPeople, type AttentionItem } from "@/lib/api";
+import { fetchDashboard, fetchPeople } from "@/lib/api";
 import FilterTable from "@/app/FilterTable";
+import AttentionQueue from "@/app/AttentionQueue";
 
 export const dynamic = "force-dynamic"; // ops console: always render fresh
-
-function QueueItem({ item }: { item: AttentionItem }) {
-  return (
-    <div className={`queue-item ${item.severity}`}>
-      <div className="bar" aria-hidden="true" />
-      <div>
-        {/* The severity ALSO appears in text ("expired", "depends on one
-            person") — color is never the only carrier of meaning. */}
-        <h3>{item.title}</h3>
-        <p>{item.detail}</p>
-      </div>
-    </div>
-  );
-}
 
 export default async function Page() {
   const today = new Date().toLocaleDateString("en-US", {
@@ -41,23 +29,41 @@ export default async function Page() {
   try {
     const [dash, people] = await Promise.all([fetchDashboard(), fetchPeople()]);
     const { counts } = dash;
+    const red = dash.attention.filter((a) => a.severity === "red").length;
+    const amber = dash.attention.length - red;
 
     return (
       <>
         <h1>Today</h1>
         <p className="date">{today}</p>
 
-        <section aria-label="Needs attention">
-          <div className="queue">
-            {dash.attention.length === 0 ? (
+        <section aria-labelledby="attention-heading">
+          <div className="queue-head">
+            <h2 id="attention-heading">Needs your attention</h2>
+            {dash.attention.length > 0 && (
+              <span className="queue-summary">
+                {dash.attention.length} {dash.attention.length === 1 ? "item" : "items"}
+                {red > 0 && <> · <span className="tag red">{red} urgent</span></>}
+                {amber > 0 && <> · <span className="tag amber">{amber} soon</span></>}
+              </span>
+            )}
+          </div>
+          <p className="queue-purpose">
+            Problems across the practice that need a decision from you, most urgent
+            first: lapsed or expiring certifications, skills only one person holds,
+            staffing gaps, unanswered ideas and overdue 1:1s. Select an item to see
+            the details and where to fix it.
+          </p>
+          {dash.attention.length === 0 ? (
+            <div className="queue">
               <div className="queue-empty">
                 Nothing needs attention. Ledger review and 1:1 prep are good
                 uses of a clear day.
               </div>
-            ) : (
-              dash.attention.map((item, i) => <QueueItem key={i} item={item} />)
-            )}
-          </div>
+            </div>
+          ) : (
+            <AttentionQueue items={dash.attention} />
+          )}
           <div className="counts">
             <div><b>{counts.active_people}</b> active people</div>
             <div><b>{counts.open_ideas}</b> open ideas</div>
