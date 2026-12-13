@@ -8,6 +8,7 @@ import Link from "next/link";
 import { fetchReportCatalog, fetchSavedReport, type ReportCatalog, type SavedReport } from "@/lib/api";
 import { isUuid } from "@/lib/write";
 import { PageHead, LoadError } from "@/lib/ui";
+import { decodeSpec } from "@/lib/specUrl";
 import ReportBuilder from "../ReportBuilder";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,11 @@ export default async function BuildPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const raw = (await searchParams).id;
+  const sp = await searchParams;
+  const raw = sp.id;
   const id = typeof raw === "string" && isUuid(raw) ? raw : null;
+  // ?spec=… : an unsaved report handed over by a drill-down's "Open in builder".
+  const start = !id && typeof sp.spec === "string" ? decodeSpec(sp.spec) ?? undefined : undefined;
   let catalog: ReportCatalog;
   let saved: SavedReport | null = null;
   try {
@@ -42,6 +46,7 @@ export default async function BuildPage({
       <ReportBuilder
         catalog={catalog}
         initial={saved ? { id: saved.id, name: saved.name, description: saved.description, spec: saved.spec } : undefined}
+        start={start}
       />
     </>
   );

@@ -716,14 +716,9 @@ tr.ft-last td { border-bottom: none; }
 .viz-hero-more dt { color: var(--muted); font-size: 12px; }
 .viz-hero-more dd { margin: 0; font-size: 15px; font-weight: 600; }
 
-/* Share of total: one tall segmented bar, 28px, 4px corners, 2px gaps. */
-.viz-share { display: flex; gap: 2px; height: 28px; margin: 4px 0 6px; }
-.viz-share-part {
-  min-width: 2px; border-radius: 4px;
-  display: flex; align-items: center; padding: 0 8px;
-  color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap;
-}
-.viz-share-part.dark-ink { color: light-dark(#0b0b0b, #fff); }   /* yellow fill in light mode */
+/* Share of total: one tall segmented bar (SVG), 28px, 4px corners, 2px gaps. */
+.viz-share-label { fill: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.viz-share-label.dark-ink { fill: light-dark(#0b0b0b, #fff); }   /* yellow fill in light mode */
 
 .viz-steps { display: flex; align-items: center; gap: 2px; margin: 0 0 8px; }
 .viz-steps .muted { margin: 0 6px; }
@@ -747,3 +742,53 @@ tr.ft-last td { border-bottom: none; }
 .showme-slots { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
 .showme-slots select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
 .chip-bucket { font: inherit; font-size: 12px; padding: 1px 4px; margin-right: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+
+/* Chart toolbar: download as PNG / SVG, top right of the figure. */
+.viz-tools { position: absolute; top: 10px; right: 12px; display: flex; gap: 4px; z-index: 2; }
+.viz-tool {
+  font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.viz-tool:hover { color: var(--ink); }
+.viz-caption { padding-right: 96px; }   /* room for the toolbar */
+
+/* Drill-down: marks are buttons when the chart can drill. */
+.viz.drillable .viz-mark-group, .viz.drillable .viz-cell, .viz.drillable svg.viz-plot[tabindex] { cursor: pointer; }
+.viz-hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.viz-hero-drill { font: inherit; font-size: 13px; float: right; background: none; border: 0; color: var(--act); cursor: pointer; padding: 0; }
+.viz-hero-drill:hover { text-decoration: underline; }
+.drill { margin: -6px 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--act); border-radius: 6px; background: var(--surface); }
+.drill-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.drill-head h3 { margin: 0; font-size: 15px; }
+.drill-actions { margin-left: auto; display: flex; gap: 6px; }
+
+/* Number ranges in the grouping picker */
+.chip-width { width: 84px; font: inherit; font-size: 12px; padding: 1px 4px; margin-right: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+
+/* Dashboards */
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.dash-tile { min-width: 0; }
+.dash-tile.full { grid-column: 1 / -1; }
+@media (max-width: 1000px) { .dash-grid { grid-template-columns: minmax(0, 1fr); } }
+.dash-tile-head h2 { font-size: 16px; margin: 0 0 6px; }
+.dash-tile .note { margin: 0 0 6px; font-size: 12px; }
+.dash-tile .viz { margin-bottom: 8px; }
+.dash-tile-table summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin: 0 0 16px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+}
+.filter-bar input[type=date], .filter-bar select {
+  font: inherit; font-size: 13px; padding: 4px 6px; margin-left: 6px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink);
+}
+.filter-bar select { margin-left: 0; }
+.filter-bar-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.filter-bar[aria-busy=true] { opacity: .75; }
+.dash-tiles { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.dash-tile-edit { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.dash-tile-edit .row-edit { margin-top: 8px; align-items: end; }
+.dash-tile-buttons { display: inline-flex; gap: 4px; }
+.dash-filter-options { display: flex; flex-wrap: wrap; gap: 8px 20px; }

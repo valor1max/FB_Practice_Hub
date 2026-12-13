@@ -58,6 +58,7 @@ const groups: Group[] = [
       { label: "Pipeline", href: "/pipeline", blurb: "Pursuits in flight, rebids coming up, positioning." },
       { label: "Capacity", href: "/capacity", blurb: "Who has room, where coverage breaks, waiting work." },
       { label: "Reports", href: "/reports", blurb: "Build, save and export reports from practice data." },
+      { label: "Dashboards", href: "/dashboards", blurb: "Saved reports side by side, with one filter bar." },
     ],
   },
 ];

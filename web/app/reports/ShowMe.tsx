@@ -9,7 +9,7 @@
 // clears the choice, so the saved report follows Show Me's recommendation.
 
 import type { ChartKind, ChartSpec, ReportResult } from "@/lib/api";
-import { isNumeric, recommend, showMe } from "@/lib/charts";
+import { isMeasure, recommend, showMe } from "@/lib/charts";
 
 /** 16px glyphs: a recognisable silhouette of each chart, in currentColor. */
 const ICON: Record<ChartKind, string> = {
@@ -74,7 +74,7 @@ export default function ShowMe({ result, chosen, onChange }: {
       {slots.length > 0 && (
         <div className="showme-slots">
           {slots.map(({ slot, label, numeric, optional }) => {
-            const fits = result.columns.filter((c) => isNumeric(c) === numeric
+            const fits = result.columns.filter((c) => isMeasure(c) === numeric
               && (current.type !== "line" && current.type !== "area" || slot !== "x" || c.kind === "date"));
             return (
               <label key={slot} className="inline">

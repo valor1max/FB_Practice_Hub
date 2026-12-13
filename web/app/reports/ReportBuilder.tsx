@@ -17,7 +17,7 @@ import { useRouter } from "next/navigation";
 import type { Bucket, ChartSpec, ReportCatalog, ReportResult, ReportSpec, ReportSource, ValueShape } from "@/lib/api";
 import { resolveChart } from "@/lib/charts";
 import ReportTable from "./ReportTable";
-import ReportChart from "./ReportChart";
+import ChartPanel from "./ChartPanel";
 import ShowMe from "./ShowMe";
 import { runReport, saveReport } from "./actions";
 
@@ -49,8 +49,22 @@ const BUCKETS: { value: Bucket | ""; label: string }[] = [
   { value: "year", label: "by year" },
 ];
 
-/** "hired_on:month" -> ["hired_on", "month"]. */
-const splitKey = (k: string) => k.split(":") as [string, Bucket | undefined];
+/**
+ * A group_by entry's parts (engine.rs parse_group):
+ *   "hired_on:month"      -> ["hired_on", "month"]
+ *   "tenure_years:bin:5"  -> ["tenure_years", undefined], binOf = 5
+ */
+const splitKey = (k: string): [string, Bucket | undefined] => {
+  const [base, rest] = k.split(":");
+  return [base, rest && rest !== "bin" ? (rest as Bucket) : undefined];
+};
+const binOf = (k: string): string | undefined => {
+  const p = k.split(":");
+  return p[1] === "bin" ? (p[2] ?? "") : undefined;
+};
+const NUMERIC_KINDS = ["int", "number", "money", "percent"];
+/** A first guess at a useful range width, by kind. */
+const defaultWidth = (kind: string) => (kind === "percent" ? "10" : kind === "money" ? "100000" : kind === "int" ? "5" : "1");
 
 /** Output column keys and labels, mirroring engine.rs, so sorting can name them. */
 function outputColumns(spec: ReportSpec, src: ReportSource | undefined) {
@@ -58,6 +72,8 @@ function outputColumns(spec: ReportSpec, src: ReportSource | undefined) {
   const label = (k: string) => src.fields.find((f) => f.key === k)?.label ?? k;
   const groupCol = (k: string) => {
     const [base, bucket] = splitKey(k);
+    const bin = binOf(k);
+    if (bin !== undefined) return { key: `${base}__bin`, label: `${label(base)} (ranges of ${bin})` };
     return bucket ? { key: `${base}__${bucket}`, label: `${label(base)} (${bucket})` } : { key: base, label: label(base) };
   };
   const summary = spec.group_by.length > 0 || spec.measures.length > 0;
@@ -98,13 +114,16 @@ function FieldPicker({
   onChange: (next: string[]) => void;
   max: number;
   addLabel: string;
-  /** Offer week/month/quarter/year on date fields (grouping only). */
+  /** Offer week/month/quarter/year on dates and ranges on numbers (grouping only). */
   buckets?: boolean;
 }) {
   const bases = chosen.map((k) => splitKey(k)[0]);
   const remaining = src.fields.filter((f) => !bases.includes(f.key));
   const label = (k: string) => src.fields.find((f) => f.key === splitKey(k)[0])?.label ?? k;
-  const isDate = (k: string) => src.fields.find((f) => f.key === splitKey(k)[0])?.kind === "date";
+  const kindOf = (k: string) => src.fields.find((f) => f.key === splitKey(k)[0])?.kind ?? "text";
+  const isDate = (k: string) => kindOf(k) === "date";
+  const isNum = (k: string) => NUMERIC_KINDS.includes(kindOf(k));
+  const swap = (k: string, next: string) => onChange(chosen.map((x) => (x === k ? next : x)));
   const move = (i: number, d: -1 | 1) => {
     const next = [...chosen];
     [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -115,13 +134,29 @@ function FieldPicker({
       {chosen.length > 0 && (
         <ol className="chips">
           {chosen.map((k, i) => (
-            <li key={k} className="chip">
+            // Keyed by field, not entry: changing a range width rewrites the
+            // entry, and the width box must keep focus while you type.
+            <li key={splitKey(k)[0]} className="chip">
               <span>{label(k)}</span>
               {buckets && isDate(k) && (
                 <select className="chip-bucket" aria-label={`Group ${label(k)}`} value={splitKey(k)[1] ?? ""}
                   onChange={(e) => onChange(chosen.map((x) => (x === k ? (e.target.value ? `${splitKey(k)[0]}:${e.target.value}` : splitKey(k)[0]) : x)))}>
                   {BUCKETS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
                 </select>
+              )}
+              {buckets && isNum(k) && (
+                <>
+                  <select className="chip-bucket" aria-label={`Group ${label(k)}`} value={binOf(k) !== undefined ? "bin" : ""}
+                    onChange={(e) => swap(k, e.target.value ? `${splitKey(k)[0]}:bin:${defaultWidth(kindOf(k))}` : splitKey(k)[0])}>
+                    <option value="">exact values</option>
+                    <option value="bin">in ranges of</option>
+                  </select>
+                  {binOf(k) !== undefined && (
+                    <input className="chip-width" type="number" min="0" step="any" inputMode="decimal"
+                      aria-label={`Range width for ${label(k)}`} value={binOf(k)}
+                      onChange={(e) => swap(k, `${splitKey(k)[0]}:bin:${e.target.value}`)} />
+                  )}
+                </>
               )}
               <button type="button" aria-label={`Move ${label(k)} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
               <button type="button" aria-label={`Move ${label(k)} later`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>↓</button>
@@ -153,15 +188,19 @@ function FieldPicker({
 export default function ReportBuilder({
   catalog,
   initial,
+  start,
 }: {
   catalog: ReportCatalog;
   initial?: { id: string; name: string; description: string; spec: ReportSpec };
+  /** An unsaved report to start from (a drill-down's rows). */
+  start?: ReportSpec;
 }) {
   const router = useRouter();
   const first = catalog.sources[0];
-  const [spec, setSpec] = useState<ReportSpec>(initial?.spec ?? blankSpec(first));
+  const startSpec = initial?.spec ?? start;
+  const [spec, setSpec] = useState<ReportSpec>(startSpec ?? blankSpec(first));
   const [summary, setSummary] = useState(
-    (initial?.spec.group_by.length ?? 0) > 0 || (initial?.spec.measures.length ?? 0) > 0,
+    (startSpec?.group_by.length ?? 0) > 0 || (startSpec?.measures.length ?? 0) > 0,
   );
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -457,7 +496,13 @@ export default function ReportBuilder({
         <>
           <h2>Result</h2>
           <ShowMe result={result} chosen={effective.chart ?? null} onChange={setChart} />
-          <ReportChart key={JSON.stringify(resolveChart(result, effective.chart))} result={result} chart={resolveChart(result, effective.chart)} sorted={effective.sort.length > 0} />
+          {/* Keyed by the drawing so a new chart starts with no stale tooltip
+              or drill panel. The result only exists while the spec is the
+              one that produced it (update() clears it), so drilling uses
+              the spec as run. */}
+          <ChartPanel key={JSON.stringify(resolveChart(result, effective.chart))} result={result}
+            chart={resolveChart(result, effective.chart)} spec={effective} sorted={effective.sort.length > 0}
+            name={name || "report"} />
           <ReportTable result={result} />
         </>
       )}

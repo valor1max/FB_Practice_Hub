@@ -19,18 +19,33 @@
 //     stays the place every value can be read without hovering
 // Text never wears a series color: labels use the text tokens, and a
 // swatch or line key beside them carries identity.
+//
+// DRILL DOWN: given onDrill, every mark is also a button (click, or Enter
+// when focused) that hands back the raw values behind it, keyed by output
+// column; ChartPanel turns that into the rows behind the mark. "Other" (a
+// fold of several series) and empty filled-in periods have no single set of
+// rows, so they aren't clickable.
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChartSpec, ReportResult } from "@/lib/api";
 import {
-  BARS_MAX, SCATTER_SERIES_MAX, bucketRange, SERIES_MAX, SHARE_PARTS_MAX,
-  cells, dimLabel, niceTicks, seriesOrder, shortValue, valueLabel, xOrder,
+  BARS_MAX, SCATTER_SERIES_MAX, bucketRange, binRange, SERIES_MAX, SHARE_PARTS_MAX,
+  cells, dimLabel, isAdditiveKey, isMeasure, niceTicks, rawPoint, seriesOrder, shortValue, valueLabel, xOrder,
 } from "@/lib/charts";
+import { exportChart } from "@/lib/chartExport";
 
 /** What a tooltip says. Where it goes is the Anchor (client coordinates). */
 type Tip = { title: string; rows: { key: string; swatch?: string; line?: boolean; label: string; value: string }[] };
 type Anchor = { x: number; y: number };
 type OnTip = (t: Tip | null, a?: Anchor) => void;
+/** A click on a mark: [output column key, label] pairs, and a title. */
+type Pick = ((picks: [string | undefined, string][], title: string) => void) | undefined;
+export type DrillPoint = Record<string, unknown>;
+
+/** Enter on a focused mark does what a click does. */
+const enter = (fn: () => void) => (e: React.KeyboardEvent) => {
+  if (e.key === "Enter") { e.preventDefault(); fn(); }
+};
 
 /** Where to put a tooltip: at the pointer, or beside a focused mark. */
 function at(e: { clientX?: number; clientY?: number; currentTarget: Element }): Anchor {
@@ -88,11 +103,15 @@ function useWidth() {
   return { ref, width };
 }
 
-export default function ReportChart({ result, chart, sorted = false }: {
+export default function ReportChart({ result, chart, sorted = false, onDrill, name = "chart" }: {
   result: ReportResult;
   chart: ChartSpec;
   /** The report has its own sort; otherwise bars are ranked largest first. */
   sorted?: boolean;
+  /** Makes marks clickable: the raw values behind the mark, and a title. */
+  onDrill?: (point: DrillPoint, title: string) => void;
+  /** File name (before the extension) for downloads. */
+  name?: string;
 }) {
   const { ref, width } = useWidth();
   const [tip, setTip] = useState<(Tip & { left: number; top: number }) | null>(null);
@@ -109,21 +128,45 @@ export default function ReportChart({ result, chart, sorted = false }: {
     setTip({ ...t, left: Math.max(0, Math.min(a.x - box.left + 14, box.width - 230)), top: Math.max(0, a.y - box.top - 8) });
   };
 
+  // Labels -> raw values. A mark whose label matches no row (a period
+  // filled in as zero) has nothing behind it, so the click does nothing.
+  const pick: Pick = onDrill && ((picks, title) => {
+    const point = rawPoint(result, picks);
+    if (picks.some(([k]) => k && !(k in point))) return;
+    setTip(null);
+    onDrill(point, title);
+  });
+  // A scatter point is one result row: drill on all its groupings.
+  const pickRow = onDrill && ((k: number, title: string) => {
+    const point: DrillPoint = {};
+    result.columns.forEach((c, i) => { if (!isMeasure(c)) point[c.key] = result.rows[k][i]; });
+    setTip(null);
+    onDrill(point, title);
+  });
+
   switch (chart.type) {
-    case "number": body = <BigNumber result={result} chart={chart} />; break;
+    case "number": body = <BigNumber result={result} chart={chart} pick={pick} />; break;
     case "bar":
-    case "stacked_bar": body = <Bars result={result} chart={chart} width={width} sorted={sorted} onTip={show} />; break;
+    case "stacked_bar": body = <Bars result={result} chart={chart} width={width} sorted={sorted} onTip={show} pick={pick} />; break;
     case "line":
-    case "area": body = <Lines result={result} chart={chart} width={width} onTip={show} />; break;
-    case "share": body = <Share result={result} chart={chart} onTip={show} />; break;
-    case "scatter": body = <Scatter result={result} chart={chart} width={width} onTip={show} />; break;
-    case "heatmap": body = <Heatmap result={result} chart={chart} width={width} onTip={show} />; break;
+    case "area": body = <Lines result={result} chart={chart} width={width} onTip={show} pick={pick} />; break;
+    case "share": body = <Share result={result} chart={chart} width={width} onTip={show} pick={pick} />; break;
+    case "scatter": body = <Scatter result={result} chart={chart} width={width} onTip={show} pickRow={pickRow} />; break;
+    case "heatmap": body = <Heatmap result={result} chart={chart} width={width} onTip={show} pick={pick} />; break;
   }
   if (result.truncated) note = "More rows matched than the row limit, so the chart shows only the rows returned.";
 
   const y = col(chart.type === "heatmap" ? chart.value : chart.y);
   return (
-    <figure className="viz" ref={ref} onPointerLeave={() => setTip(null)}>
+    <figure className={`viz${onDrill ? " drillable" : ""}`} ref={ref} onPointerLeave={() => setTip(null)}>
+      {chart.type !== "number" && (
+        <div className="viz-tools">
+          <button type="button" className="viz-tool" onClick={() => ref.current && exportChart(ref.current, name, "png")}
+            title="Download this chart as a PNG image">PNG</button>
+          <button type="button" className="viz-tool" onClick={() => ref.current && exportChart(ref.current, name, "svg")}
+            title="Download this chart as an SVG (scalable, editable in slide tools)">SVG</button>
+        </div>
+      )}
       {y && chart.type !== "number" && (
         <figcaption className="viz-caption">
           {chart.type === "heatmap" ? `${y.label} by ${col(chart.x)?.label} and ${col(chart.y)?.label}`
@@ -133,6 +176,9 @@ export default function ReportChart({ result, chart, sorted = false }: {
       )}
       {body}
       {note && <p className="note">{note}</p>}
+      {onDrill && chart.type !== "number" && (
+        <p className="viz-hint">Click a {chart.type === "line" || chart.type === "area" ? "point in time" : chart.type === "heatmap" ? "cell" : chart.type === "share" ? "part" : chart.type === "scatter" ? "dot" : "bar"} to see the rows behind it.</p>
+      )}
       {tip && (
         <div className="viz-tip" style={{ left: tip.left, top: tip.top }} role="status">
           <div className="viz-tip-title">{tip.title}</div>
@@ -151,13 +197,18 @@ export default function ReportChart({ result, chart, sorted = false }: {
 // ---------------------------------------------------------------------------
 // Big number
 // ---------------------------------------------------------------------------
-function BigNumber({ result, chart }: { result: ReportResult; chart: ChartSpec }) {
+function BigNumber({ result, chart, pick }: { result: ReportResult; chart: ChartSpec; pick: Pick }) {
   const i = result.columns.findIndex((c) => c.key === chart.y);
   const c = result.columns[i];
   const others = result.columns.filter((x, j) => j !== i && x.kind !== "text");
   return (
     <div className="viz-hero">
       <div className="viz-hero-label">{c.label}</div>
+      {pick && (
+        <button type="button" className="viz-hero-drill" onClick={() => pick([], "all rows")}>
+          See the rows →
+        </button>
+      )}
       <div className="viz-hero-value">{valueLabel(Number(result.rows[0][i]), c.kind)}</div>
       {others.length > 0 && (
         <dl className="viz-hero-more">
@@ -174,8 +225,8 @@ function BigNumber({ result, chart }: { result: ReportResult; chart: ChartSpec }
 // Bars and stacked bars. Categories run down the page (horizontal bars,
 // ranked), dates run across (columns, in time order).
 // ---------------------------------------------------------------------------
-function Bars({ result, chart, width, sorted, onTip }: {
-  result: ReportResult; chart: ChartSpec; width: number; sorted: boolean; onTip: OnTip;
+function Bars({ result, chart, width, sorted, onTip, pick }: {
+  result: ReportResult; chart: ChartSpec; width: number; sorted: boolean; onTip: OnTip; pick: Pick;
 }) {
   const xCol = result.columns.find((c) => c.key === chart.x)!;
   const yCol = result.columns.find((c) => c.key === chart.y)!;
@@ -192,18 +243,29 @@ function Bars({ result, chart, width, sorted, onTip }: {
     m.set(c.x, row);
   }
   const total = (x: string) => [...(m.get(x)?.values() ?? [])].reduce((a, b) => a + b, 0);
-  const columns = xCol.kind === "date";
+  // Dates and number ranges run across as columns, in order (a number
+  // range chart is a histogram); categories run down, ranked.
+  const columns = xCol.kind === "date" || xCol.bin != null;
   let cats = xOrder(result, chart);
   if (!columns && !sorted) cats = [...cats].sort((a, b) => total(b) - total(a));
-  // Columns over grouped dates show every bucket, empty ones too, so the
-  // gaps in time are visible (counts and totals only: an empty year is 0).
-  const yk = chart.y ?? "";
-  if (columns && xCol.bucket && (yk === "count" || yk.startsWith("sum__") || yk.startsWith("count_distinct__"))) {
+  // Columns show every period or range, empty ones too, so gaps are visible
+  // (counts and totals only: an empty year is 0, an empty average is nothing).
+  if (columns && isAdditiveKey(chart.y)) {
     const xi = result.columns.indexOf(xCol);
-    const present = [...new Set(result.rows.map((r) => r[xi]).filter((v) => v !== null).map(String))];
-    const full = bucketRange(present, xCol.bucket);
-    if (full) cats = [...full.map((d) => dimLabel(d, xCol)), ...cats.filter((c) => c === "(blank)")];
+    const present = result.rows.map((r) => r[xi]).filter((v) => v !== null);
+    const full = xCol.bin != null
+      ? binRange(present.map(Number), xCol)
+      : bucketRange([...new Set(present.map(String))], xCol.bucket)?.map((d) => dimLabel(d, xCol)) ?? null;
+    if (full) cats = [...full, ...cats.filter((c) => c === "(blank)")];
   }
+  // A click on a bar drills into its category; on a stacked segment, into
+  // that category and that series.
+  const click = (x: string, seg?: string | null) => {
+    if (!pick) return;
+    if (stacked && seg && seg !== "Other") pick([[chart.x, x], [chart.series, seg]], `${x} · ${seg}`);
+    else pick([[chart.x, x]], x);
+  };
+  const segOf = (e: React.MouseEvent) => (e.target as Element).getAttribute("data-series");
   const allCount = cats.length;
   if (cats.length > BARS_MAX) cats = columns ? cats.slice(-BARS_MAX) : cats.slice(0, BARS_MAX);
 
@@ -240,7 +302,7 @@ function Bars({ result, chart, width, sorted, onTip }: {
     return (
       <>
         {legend}
-        <svg width={width} height={h} role="img" aria-label={`Columns: ${yCol.label} by ${xCol.label}`}>
+        <svg className="viz-plot" width={width} height={h} role="img" aria-label={`Columns: ${yCol.label} by ${xCol.label}`}>
           {ticks.map((t) => (
             <g key={t}>
               <line className={t === 0 ? "viz-base" : "viz-grid"} x1={ml} x2={width - mr} y1={sy(t)} y2={sy(t)} />
@@ -257,7 +319,8 @@ function Bars({ result, chart, width, sorted, onTip }: {
                 aria-label={`${x}: ${valueLabel(total(x), yCol.kind)}`}
                 onPointerMove={(e) => onTip(tipFor(x), at(e))}
                 onFocus={(e) => onTip(tipFor(x), at(e))}
-                onBlur={() => onTip(null)}>
+                onBlur={() => onTip(null)}
+                onClick={(e) => click(x, segOf(e))} onKeyDown={enter(() => click(x))}>
                 <rect className="viz-hit" x={ml + band * i} y={mt} width={band} height={ph} />
                 {segs.map((n, j) => {
                   const v = m.get(x)!.get(n)!;
@@ -266,7 +329,7 @@ function Bars({ result, chart, width, sorted, onTip }: {
                   const last = j === segs.length - 1;
                   // 2px surface gap between stacked segments: trim 1px each side.
                   const f2 = j > 0 ? from - 1 : from, t2 = last ? to : to + 1;
-                  return <path key={n} d={barPath("v", f2, t2, a, thick, last)} style={{ fill: color(names.indexOf(n), n) }} />;
+                  return <path key={n} data-series={n} d={barPath("v", f2, t2, a, thick, last)} style={{ fill: color(names.indexOf(n), n) }} />;
                 })}
                 {cats.length <= 24 && (
                   <text className="viz-value" x={a + thick / 2} y={sy(total(x)) - 6} textAnchor="middle">{shortValue(total(x), yCol.kind)}</text>
@@ -293,7 +356,7 @@ function Bars({ result, chart, width, sorted, onTip }: {
   return (
     <>
       {legend}
-      <svg width={width} height={h} role="img" aria-label={`Bars: ${yCol.label} by ${xCol.label}`}>
+      <svg className="viz-plot" width={width} height={h} role="img" aria-label={`Bars: ${yCol.label} by ${xCol.label}`}>
         {ticks.map((t) => (
           <g key={t}>
             <line className={t === 0 ? "viz-base" : "viz-grid"} x1={sx(t)} x2={sx(t)} y1={mt} y2={h - mb} />
@@ -310,7 +373,8 @@ function Bars({ result, chart, width, sorted, onTip }: {
               aria-label={`${x}: ${valueLabel(total(x), yCol.kind)}`}
               onPointerMove={(e) => onTip(tipFor(x), at(e))}
               onFocus={(e) => onTip(tipFor(x), at(e))}
-              onBlur={() => onTip(null)}>
+              onBlur={() => onTip(null)}
+              onClick={(e) => click(x, segOf(e))} onKeyDown={enter(() => click(x))}>
               <rect className="viz-hit" x={0} y={mt + row * i} width={width} height={row} />
               <text className="viz-label" x={labelW - 10} y={a + thick / 2} dy="0.32em" textAnchor="end">
                 <title>{x}</title>{truncate(x, maxChars)}
@@ -321,7 +385,7 @@ function Bars({ result, chart, width, sorted, onTip }: {
                 acc += v;
                 const last = j === segs.length - 1;
                 const f2 = j > 0 ? from + 1 : from, t2 = last ? to : to - 1;
-                return <path key={n} d={barPath("h", f2, t2, a, thick, last)} style={{ fill: color(names.indexOf(n), n) }} />;
+                return <path key={n} data-series={n} d={barPath("h", f2, t2, a, thick, last)} style={{ fill: color(names.indexOf(n), n) }} />;
               })}
               <text className="viz-value" x={sx(total(x)) + 6} y={a + thick / 2} dy="0.32em">{shortValue(total(x), yCol.kind)}</text>
             </g>
@@ -337,8 +401,8 @@ function Bars({ result, chart, width, sorted, onTip }: {
 // Line and area: time across, a crosshair that snaps to the nearest date and
 // lists every series there.
 // ---------------------------------------------------------------------------
-function Lines({ result, chart, width, onTip }: {
-  result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip;
+function Lines({ result, chart, width, onTip, pick }: {
+  result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip; pick: Pick;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const xi = result.columns.findIndex((c) => c.key === chart.x);
@@ -347,11 +411,10 @@ function Lines({ result, chart, width, onTip }: {
   const data = cells(result, chart);
   const { names, fold } = seriesOrder(data, SERIES_MAX);
   // Raw ISO dates for a true time scale, labels for display.
-  const y = chart.y ?? "";
   // For counts and totals, a date with no rows IS zero (nobody hired in 2019),
   // so every bucket in the range is on the axis and the line runs through
   // zero there. Averages and the like have no value there: the line breaks.
-  const additive = y === "count" || y.startsWith("sum__") || y.startsWith("count_distinct__");
+  const additive = isAdditiveKey(chart.y);
   const present = [...new Set(result.rows.map((r) => r[xi]).filter((v) => v !== null).map(String))].sort();
   const raws = (additive && bucketRange(present, xCol.bucket)) || present;
   const labels = raws.map((r) => dimLabel(r, xCol));
@@ -408,9 +471,12 @@ function Lines({ result, chart, width, onTip }: {
   return (
     <>
       <Legend names={names.filter(Boolean)} line={chart.type === "line"} />
-      <svg width={width} height={h} role="img" aria-label={`${chart.type === "area" ? "Area" : "Line"} chart: ${yCol.label} over ${xCol.label}`}
+      <svg className="viz-plot" width={width} height={h} role="img" aria-label={`${chart.type === "area" ? "Area" : "Line"} chart: ${yCol.label} over ${xCol.label}`}
         tabIndex={0}
+        // A click drills into the date under the crosshair, every series.
+        onClick={() => { if (pick && hover !== null) pick([[chart.x, labels[hover]]], labels[hover]); }}
         onKeyDown={(e) => {
+          if (e.key === "Enter" && pick && hover !== null) { e.preventDefault(); pick([[chart.x, labels[hover]]], labels[hover]); return; }
           if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
           e.preventDefault();
           const i = Math.max(0, Math.min(labels.length - 1, (hover ?? -1) + (e.key === "ArrowRight" ? 1 : -1)));
@@ -466,7 +532,9 @@ function Lines({ result, chart, width, onTip }: {
 // pies and donuts make close values hard to compare). At most 6 parts; the
 // rest fold into "Other". Each part's share is printed on it when it fits.
 // ---------------------------------------------------------------------------
-function Share({ result, chart, onTip }: { result: ReportResult; chart: ChartSpec; onTip: OnTip }) {
+function Share({ result, chart, width, onTip, pick }: {
+  result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip; pick: Pick;
+}) {
   const yCol = result.columns.find((c) => c.key === chart.y)!;
   const data = cells(result, { ...chart, series: chart.x });
   const { names, fold } = seriesOrder(data.map((c) => ({ ...c, series: c.x })), SHARE_PARTS_MAX);
@@ -474,29 +542,43 @@ function Share({ result, chart, onTip }: { result: ReportResult; chart: ChartSpe
   for (const c of data) sums.set(fold(c.x), (sums.get(fold(c.x)) ?? 0) + c.value);
   const whole = [...sums.values()].reduce((a, b) => a + b, 0) || 1;
   const pct = (v: number) => `${Math.round((v / whole) * 1000) / 10}%`;
+  // One 28px bar across the width; parts separated by the 2px surface gap.
+  const H = 28, gap = 2;
+  const parts = names.map((n, i) => ({ n, i, v: sums.get(n) ?? 0 })).filter((p) => p.v > 0);
+  const room = width - gap * (parts.length - 1);
+  // Each part starts after the widths (and gaps) of the parts before it.
+  const widths = parts.map((p) => Math.max(2, (p.v / whole) * room));
+  const laid = parts.map((p, i) => ({
+    ...p,
+    w: widths[i],
+    x: widths.slice(0, i).reduce((a, b) => a + b + gap, 0),
+  }));
   return (
     <>
       <Legend names={names} />
-      <div className="viz-share" role="img" aria-label={`Share of ${yCol.label}: ${names.map((n) => `${n} ${pct(sums.get(n) ?? 0)}`).join(", ")}`}>
-        {names.map((n, i) => {
-          const v = sums.get(n) ?? 0;
-          if (v <= 0) return null;
+      <svg className="viz-plot" width={width} height={H} role="img"
+        aria-label={`Share of ${yCol.label}: ${names.map((n) => `${n} ${pct(sums.get(n) ?? 0)}`).join(", ")}`}>
+        {laid.map(({ n, i, v, x: px, w }) => {
           const show = (e: { clientX?: number; clientY?: number; currentTarget: Element }) => onTip({ title: n, rows: [
             { key: "s", label: "of the total", value: pct(v) },
             { key: "v", label: yCol.label, value: valueLabel(v, yCol.kind) },
           ] }, at(e));
+          const drill = pick && n !== "Other" ? () => pick([[chart.x, n]], n) : undefined;
           return (
-            <div key={n} className={`viz-share-part${i === 3 && n !== "Other" ? " dark-ink" : ""}`} tabIndex={0}
-              style={{ flexGrow: v, background: color(i, n) }}
+            <g key={n} className="viz-mark-group" tabIndex={0}
               aria-label={`${n}: ${pct(v)}, ${valueLabel(v, yCol.kind)}`}
-              onPointerMove={show} onFocus={show} onBlur={() => onTip(null)}>
+              onPointerMove={show} onFocus={show} onBlur={() => onTip(null)}
+              onClick={drill} onKeyDown={drill && enter(drill)}>
+              <rect x={px} y={0} width={w} height={H} rx={4} style={{ fill: color(i, n) }} />
               {/* Printed only where it fits; never clipped. Hover, focus
                   and the table carry every part's share regardless. */}
-              {v / whole >= 0.08 && <span>{pct(v)}</span>}
-            </div>
+              {w >= 48 && (
+                <text className={`viz-share-label${i === 3 && n !== "Other" ? " dark-ink" : ""}`} x={px + 8} y={H / 2} dy="0.35em">{pct(v)}</text>
+              )}
+            </g>
           );
         })}
-      </div>
+      </svg>
       <p className="note">Total {valueLabel(whole, yCol.kind)}.</p>
     </>
   );
@@ -506,8 +588,9 @@ function Share({ result, chart, onTip }: { result: ReportResult; chart: ChartSpe
 // Scatter: two numbers per row, colored by a grouping (3 colors at most:
 // beyond that the method can't keep every pair of colors distinguishable).
 // ---------------------------------------------------------------------------
-function Scatter({ result, chart, width, onTip }: {
+function Scatter({ result, chart, width, onTip, pickRow }: {
   result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip;
+  pickRow?: (k: number, title: string) => void;
 }) {
   const ix = result.columns.findIndex((c) => c.key === chart.x);
   const iy = result.columns.findIndex((c) => c.key === chart.y);
@@ -537,7 +620,7 @@ function Scatter({ result, chart, width, onTip }: {
   return (
     <>
       <Legend names={names.filter(Boolean)} />
-      <svg width={width} height={h} role="img" aria-label={`Scatter: ${yCol.label} against ${xCol.label}, ${pts.length} points`}>
+      <svg className="viz-plot" width={width} height={h} role="img" aria-label={`Scatter: ${yCol.label} against ${xCol.label}, ${pts.length} points`}>
         {yt.map((t) => (
           <g key={`y${t}`}>
             <line className={t === 0 ? "viz-base" : "viz-grid"} x1={ml} x2={width - mr} y1={sy(t)} y2={sy(t)} />
@@ -556,7 +639,9 @@ function Scatter({ result, chart, width, onTip }: {
           return (
             <g key={p.k} className="viz-mark-group" tabIndex={focusable ? 0 : undefined}
               aria-label={`${p.name || p.s}: ${yCol.label} ${valueLabel(p.y, yCol.kind)}, ${xCol.label} ${valueLabel(p.x, xCol.kind)}`}
-              onPointerMove={(e) => onTip(tipFor(p), at(e))} onFocus={(e) => onTip(tipFor(p), at(e))} onBlur={() => onTip(null)}>
+              onPointerMove={(e) => onTip(tipFor(p), at(e))} onFocus={(e) => onTip(tipFor(p), at(e))} onBlur={() => onTip(null)}
+              onClick={pickRow && (() => pickRow(p.k, p.name || p.s || "this point"))}
+              onKeyDown={pickRow && enter(() => pickRow(p.k, p.name || p.s || "this point"))}>
               {/* 24px hit area around an 8px dot: aim at the area, not the pixel. */}
               <circle className="viz-hit" cx={sx(p.x)} cy={sy(p.y)} r={12} />
               <circle className="viz-dot" cx={sx(p.x)} cy={sy(p.y)} r={4} style={{ fill: color(names.indexOf(s), s) }} />
@@ -573,8 +658,8 @@ function Scatter({ result, chart, width, onTip }: {
 // with a legend of the steps. Cells are separated by the 2px surface gap.
 // ---------------------------------------------------------------------------
 const STEPS = 7;
-function Heatmap({ result, chart, width, onTip }: {
-  result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip;
+function Heatmap({ result, chart, width, onTip, pick }: {
+  result: ReportResult; chart: ChartSpec; width: number; onTip: OnTip; pick: Pick;
 }) {
   const xCol = result.columns.find((c) => c.key === chart.x)!;
   const yCol = result.columns.find((c) => c.key === chart.y)!;
@@ -603,7 +688,7 @@ function Heatmap({ result, chart, width, onTip }: {
         {Array.from({ length: STEPS }, (_, i) => <span key={i} className="viz-step" style={{ background: `var(--viz-seq-${i + 1})` }} />)}
         <span className="muted small">{shortValue(hi, vCol.kind)}</span>
       </div>
-      <svg width={Math.min(width, labelW + xs.length * cw + 8)} height={h} role="img" aria-label={`Heatmap: ${vCol.label} by ${xCol.label} and ${yCol.label}`}>
+      <svg className="viz-plot" width={Math.min(width, labelW + xs.length * cw + 8)} height={h} role="img" aria-label={`Heatmap: ${vCol.label} by ${xCol.label} and ${yCol.label}`}>
         {ys.map((y, j) => (
           <text key={y} className="viz-label" x={labelW - 8} y={mt + j * ch + ch / 2} dy="0.32em" textAnchor="end">
             <title>{y}</title>{truncate(y, Math.floor(labelW / 7.2))}
@@ -627,7 +712,9 @@ function Heatmap({ result, chart, width, onTip }: {
               aria-label={`${x}, ${y}: ${valueLabel(val, vCol.kind)}`}
               x={labelW + i * cw + 1} y={mt + j * ch + 1} width={cw - 2} height={ch - 2} rx={2}
               style={{ fill: `var(--viz-seq-${step(val) + 1})` }}
-              onPointerMove={(e) => onTip(tip(), at(e))} onFocus={(e) => onTip(tip(), at(e))} onBlur={() => onTip(null)} />
+              onPointerMove={(e) => onTip(tip(), at(e))} onFocus={(e) => onTip(tip(), at(e))} onBlur={() => onTip(null)}
+              onClick={pick && (() => pick([[chart.x, x], [chart.y, y]], `${x} · ${y}`))}
+              onKeyDown={pick && enter(() => pick([[chart.x, x], [chart.y, y]], `${x} · ${y}`))} />
           );
         }))}
       </svg>

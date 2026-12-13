@@ -16,4 +16,5 @@ pub mod practices;
 pub mod profile;    // one person across every module ("my page")
 pub mod programs;   // challenge + voice
 pub mod recognition;
+pub mod dashboards; // saved reports on one page, one filter bar
 pub mod reports;    // report builder (engine lives in crate::reports)

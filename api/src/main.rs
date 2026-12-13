@@ -135,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/practices", routes::practices::router())
         .nest("/api/knowledge", routes::knowledge::router())
         .nest("/api/reports", routes::reports::router())
+        .nest("/api/dashboards", routes::dashboards::router())
         .nest("/api/profile", routes::profile::router())
         .nest("/api/culture", routes::culture::router())
         // Layers wrap everything added ABOVE them; the last one added runs

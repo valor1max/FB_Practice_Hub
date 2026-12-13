@@ -3,6 +3,7 @@
 //!   GET  /api/reports/catalog          data components + fields this caller may use
 //!   POST /api/reports/run              run an ad-hoc spec -> JSON
 //!   POST /api/reports/csv              run an ad-hoc spec -> CSV download
+//!   POST /api/reports/drill            the rows behind one chart mark
 //!   GET  /api/reports/saved            the shared library of saved reports
 //!   POST /api/reports/saved            save a spec
 //!   GET  /api/reports/saved/:id        one saved report (with its spec)
@@ -46,6 +47,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/catalog", get(get_catalog))
         .route("/run", post(run_adhoc))
         .route("/csv", post(csv_adhoc))
+        .route("/drill", post(drill))
         .route("/saved", get(list_saved).post(create_saved))
         .route("/saved/:id", get(get_saved).post(update_saved))
         .route("/saved/:id/archive", post(archive_saved))
@@ -130,7 +132,7 @@ async fn get_catalog(user: AuthUser) -> Result<Json<Catalog>, AppError> {
 // Running
 // ---------------------------------------------------------------------------
 
-async fn execute(state: &AppState, user: &AuthUser, spec: &ReportSpec) -> Result<ReportResult, AppError> {
+pub(crate) async fn execute(state: &AppState, user: &AuthUser, spec: &ReportSpec) -> Result<ReportResult, AppError> {
     let compiled = engine::compile(spec)?;
     let src = catalog::source(&spec.source).ok_or(AppError::NotFound)?;
     engine::authorize(src, user)?;
@@ -180,6 +182,35 @@ async fn csv_adhoc(
     let result = execute(&state, &user, &spec).await?;
     let name = catalog::source(&spec.source).map(|s| s.label).unwrap_or("report");
     Ok(csv_response(&result, name))
+}
+
+#[derive(Deserialize)]
+struct DrillBody {
+    /// The summarized report the chart was drawn from (as run, so a
+    /// dashboard's filter bar is included).
+    spec: ReportSpec,
+    /// Output column key -> the value of the mark clicked.
+    #[serde(default)]
+    point: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Serialize)]
+struct DrillOut {
+    /// The list report the rows came from, so "Open in builder" can carry it.
+    spec: ReportSpec,
+    result: ReportResult,
+}
+
+/// POST /api/reports/drill — engine::drill() builds a list report from the
+/// summary and the point; it runs like any report the reader built.
+async fn drill(
+    user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<DrillBody>,
+) -> Result<Json<DrillOut>, AppError> {
+    let spec = engine::drill(&body.spec, &body.point)?;
+    let result = execute(&state, &user, &spec).await?;
+    Ok(Json(DrillOut { spec, result }))
 }
 
 // ---------------------------------------------------------------------------

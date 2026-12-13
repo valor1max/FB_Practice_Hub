@@ -3,7 +3,7 @@
 // Fixed paths only (see lib/write.ts). The spec itself is validated by the
 // Rust engine; nothing here builds or inspects SQL.
 import { postJson, postJsonData, isUuid } from "@/lib/write";
-import type { ReportResult, ReportSpec, SavedReport } from "@/lib/api";
+import type { DrillOut, ReportResult, ReportSpec, SavedReport } from "@/lib/api";
 
 export async function runReport(spec: ReportSpec) {
   return postJsonData<ReportResult>("/api/reports/run", spec);
@@ -24,4 +24,9 @@ export async function saveReport(
 export async function archiveReport(id: string) {
   if (!isUuid(id)) return { ok: false as const, error: "That report id isn't valid." };
   return postJson(`/api/reports/saved/${id}/archive`, {});
+}
+
+/** The rows behind one chart mark (engine::drill builds the list report). */
+export async function drillReport(spec: ReportSpec, point: Record<string, unknown>) {
+  return postJsonData<DrillOut>("/api/reports/drill", { spec, point });
 }

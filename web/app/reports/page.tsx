@@ -32,7 +32,10 @@ export default async function ReportsPage() {
         title="Reports"
         blurb="Pick a data component, choose the fields, filter, group and total — then save it or download CSV."
       />
-      <p><Link className="btn" href="/reports/build">New report</Link></p>
+      <p className="actions">
+        <Link className="btn" href="/reports/build">New report</Link>
+        <Link className="btn quiet" href="/dashboards">Dashboards</Link>
+      </p>
 
       <h2>Saved reports</h2>
       {reports.length === 0 ? (

@@ -40,7 +40,7 @@ export default function ReportTable({ result }: { result: ReportResult }) {
           <thead>
             <tr>
               {result.columns.map((c) => (
-                <th key={c.key} className={NUMERIC.includes(c.kind) ? "num" : undefined}>{c.label}</th>
+                <th key={c.key} className={NUMERIC.includes(c.kind) && c.bin == null ? "num" : undefined}>{c.label}</th>
               ))}
             </tr>
           </thead>
@@ -49,10 +49,10 @@ export default function ReportTable({ result }: { result: ReportResult }) {
               <tr key={i}>
                 {row.map((v, j) => {
                   const kind = result.columns[j].kind;
-                  // Date groupings read as their bucket ("Q4 2026"), not a day.
-                  const bucketed = kind === "date" && result.columns[j].bucket && v !== null;
+                  // Groupings read as their bucket or range ("Q4 2026", "5–10").
+                  const bucketed = ((kind === "date" && result.columns[j].bucket) || result.columns[j].bin != null) && v !== null;
                   return (
-                    <td key={j} className={NUMERIC.includes(kind) ? "num" : undefined}>
+                    <td key={j} className={NUMERIC.includes(kind) && result.columns[j].bin == null ? "num" : undefined}>
                       {bucketed ? dimLabel(v, result.columns[j]) : formatCell(v, kind)}
                     </td>
                   );

@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { fetchSavedReport, runSavedReport, type ReportResult, type SavedReport } from "@/lib/api";
 import { PageHead, LoadError, shortDate } from "@/lib/ui";
 import ReportTable from "../ReportTable";
-import ReportChart from "../ReportChart";
+import ChartPanel from "../ChartPanel";
 import { resolveChart } from "@/lib/charts";
 import ArchiveReport from "./ArchiveReport";
 
@@ -63,7 +63,8 @@ export default async function SavedReportPage({ params }: { params: Promise<{ id
         result && (
           <>
             {/* The saved chart, or Show Me's pick when none was chosen. */}
-            <ReportChart result={result} chart={resolveChart(result, report.spec.chart)} sorted={report.spec.sort.length > 0} />
+            <ChartPanel result={result} chart={resolveChart(result, report.spec.chart)} spec={report.spec}
+              sorted={report.spec.sort.length > 0} name={report.name} />
             <ReportTable result={result} />
           </>
         )

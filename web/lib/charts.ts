@@ -19,7 +19,9 @@ import type { ChartKind, ChartSpec, FieldKind, ReportColumn, ReportResult } from
 
 export const NUMERIC: FieldKind[] = ["int", "number", "money", "percent"];
 export const isNumeric = (c: ReportColumn) => NUMERIC.includes(c.kind);
-const isDim = (c: ReportColumn) => !isNumeric(c);
+/** A number you measure (a total, an average), not a number range you group by. */
+export const isMeasure = (c: ReportColumn) => isNumeric(c) && c.bin == null;
+const isDim = (c: ReportColumn) => !isMeasure(c);
 
 /** Measures you can add up, so parts of a whole make sense (not averages, mins, maxes). */
 const isAdditive = (c: ReportColumn) => c.key === "count" || c.key.startsWith("sum__") || c.key.startsWith("count_distinct__");
@@ -65,7 +67,7 @@ export function distinctCount(result: ReportResult, key: string): number {
 export function showMe(result: ReportResult): ShowMeOption[] {
   const cols = result.columns;
   const dims = cols.filter(isDim);
-  const measures = cols.filter(isNumeric);
+  const measures = cols.filter(isMeasure);
   const dates = dims.filter((c) => c.kind === "date");
   const cats = dims.filter((c) => c.kind !== "date");
   const m0 = measures[0];
@@ -143,7 +145,7 @@ export function showMe(result: ReportResult): ShowMeOption[] {
 export function recommend(result: ReportResult, options = showMe(result)): ChartSpec {
   const ok = (k: ChartKind) => options.find((o) => o.kind === k && o.spec)?.spec ?? null;
   const dims = result.columns.filter(isDim);
-  const measures = result.columns.filter(isNumeric);
+  const measures = result.columns.filter(isMeasure);
   const summaryShaped = dims.length <= 2 && measures.length >= 1 && result.rows.length <= 400;
 
   if (result.rows.length === 0) return { type: "table" };
@@ -196,6 +198,10 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function dimLabel(v: unknown, col: ReportColumn): string {
   if (v === null || v === undefined || v === "") return "(blank)";
   if (col.kind === "bool") return v ? "Yes" : "No";
+  if (col.bin != null) {
+    const lo = Number(v);
+    return `${shortValue(lo, col.kind)}–${shortValue(lo + col.bin, col.kind)}`;
+  }
   if (col.kind !== "date") return String(v);
   const [y, m, d] = String(v).split("-").map(Number);
   if (!y || !m) return String(v);
@@ -281,7 +287,11 @@ export function xOrder(result: ReportResult, chart: ChartSpec): string[] {
   if (ix < 0) return [];
   const col = result.columns[ix];
   const raw = result.rows.map((r) => r[ix]);
-  // Dates in time order, with undated rows last.
+  // Number ranges in numeric order, dates in time order; blanks last.
+  if (col.bin != null) {
+    const nums = [...new Set(raw.filter((v) => v !== null).map(Number))].sort((a, b) => a - b);
+    return [...nums.map((n) => dimLabel(n, col)), ...(raw.some((v) => v === null) ? ["(blank)"] : [])];
+  }
   const ordered = col.kind === "date"
     ? [...new Set(raw.map((v) => (v === null ? "" : String(v))))].sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b)))
     : [...new Set(raw.map((v) => (v === null ? "" : String(v))))];
@@ -308,3 +318,38 @@ export function bucketRange(dates: string[], bucket: ReportColumn["bucket"]): st
   }
   return out.length > 520 ? null : out;
 }
+
+/** Every range from the lowest to the highest value present (labels), so
+ * empty ranges show as gaps. Null past 200 ranges. */
+export function binRange(values: number[], col: ReportColumn): string[] | null {
+  if (col.bin == null || values.length === 0) return null;
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const n = Math.round((hi - lo) / col.bin) + 1;
+  if (n > 200) return null;
+  return Array.from({ length: n }, (_, i) => dimLabel(lo + i * col.bin!, col));
+}
+
+/** True for an additive measure: an empty date or range means zero. */
+export const isAdditiveKey = (k: string | undefined) =>
+  !!k && (k === "count" || k.startsWith("sum__") || k.startsWith("count_distinct__"));
+
+/**
+ * The raw values behind clicked labels, keyed by output column: what the
+ * engine's drill-down needs ({"seniority": "senior", "hired_on__year":
+ * "2023-01-01"}). A label with no matching row is left out.
+ */
+export function rawPoint(result: ReportResult, picks: [key: string | undefined, label: string][]): Record<string, unknown> {
+  const point: Record<string, unknown> = {};
+  for (const [key, label] of picks) {
+    if (!key) continue;
+    const i = result.columns.findIndex((c) => c.key === key);
+    if (i < 0) continue;
+    const row = result.rows.find((r) => dimLabel(r[i], result.columns[i]) === label);
+    if (row) point[key] = row[i];
+  }
+  return point;
+}
+
+/** A summarized report can be drilled into; a list of rows already is the rows. */
+export const canDrill = (spec: { group_by: string[]; measures: unknown[] } | null | undefined) =>
+  !!spec && (spec.group_by.length > 0 || spec.measures.length > 0);

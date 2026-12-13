@@ -64,6 +64,21 @@ async function get<T>(path: string): Promise<T> {
   return res.json();
 }
 
+/** POST for reads whose question doesn't fit a URL. Same errors as get(). */
+async function postRead<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await devHeaders()) },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(`${path}: ${j.error ?? res.status}`);
+  }
+  return res.json();
+}
+
 // ---- Types mirroring api/src/routes/dashboard.rs ----
 export interface AttentionItem {
   kind: "cert_expired" | "cert_expiring" | "spof" | "idea_unanswered" | "coverage_gap" | "one_on_one_overdue";
@@ -279,7 +294,13 @@ export interface ChartSpec {
 }
 /** Date grouping (engine.rs Bucket): group_by "hired_on:month". */
 export type Bucket = "week" | "month" | "quarter" | "year";
-export interface ReportColumn { key: string; label: string; kind: FieldKind; bucket?: Bucket }
+export interface ReportColumn {
+  key: string; label: string; kind: FieldKind;
+  /** Date grouped by week/month/quarter/year. */
+  bucket?: Bucket;
+  /** Number grouped into ranges of this width: the value is the lower end. */
+  bin?: number;
+}
 export interface ReportResult {
   columns: ReportColumn[];
   rows: (string | number | boolean | null)[][];
@@ -371,6 +392,49 @@ export const fetchReportCatalog = () => get<ReportCatalog>("/api/reports/catalog
 export const fetchSavedReports  = () => get<SavedReportSummary[]>("/api/reports/saved");
 export const fetchSavedReport   = (id: string) => get<SavedReport>(`/api/reports/saved/${seg(id)}`);
 export const runSavedReport     = (id: string) => get<ReportResult>(`/api/reports/saved/${seg(id)}/run`);
+
+// ---- Dashboards (mirrors api/src/routes/dashboards.rs) ----
+export interface DashboardTile {
+  report_id: string;
+  width: "half" | "full";
+  /** Absent = the first date the report groups by; "none" = never; else a field key. */
+  date_field?: string;
+}
+export interface ReportDashboard {
+  id: string; name: string; description: string;
+  tiles: DashboardTile[];
+  /** Field keys offered in the filter bar. */
+  filters: string[];
+  created_by: string; updated_at: string;
+}
+export interface DashboardFilters {
+  date_from?: string;
+  date_to?: string;
+  values: Record<string, string[]>;
+}
+export interface TileRun {
+  report_id: string;
+  width: "half" | "full";
+  name: string | null;
+  /** The spec as run, filter bar included (drill-down starts from it). */
+  spec: ReportSpec | null;
+  sorted: boolean;
+  result: ReportResult | null;
+  error: string | null;
+  date_field: string | null;
+  not_applied: string[];
+}
+export interface DashboardRun {
+  tiles: TileRun[];
+  filters: { key: string; label: string; values: string[] }[];
+}
+export interface DrillOut { spec: ReportSpec; result: ReportResult }
+
+export const fetchReportDashboards = () => get<ReportDashboard[]>("/api/dashboards");
+export const fetchReportDashboard = (id: string) => get<ReportDashboard>(`/api/dashboards/${seg(id)}`);
+/** A read that needs a body (the filter bar's values); changes nothing. */
+export const runReportDashboard = (id: string, filters: DashboardFilters) =>
+  postRead<DashboardRun>(`/api/dashboards/${seg(id)}/run`, filters);
 
 /** Base URL for the few places that must stream a response (CSV export). */
 export const API_BASE = BASE;

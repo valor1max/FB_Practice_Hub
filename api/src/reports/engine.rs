@@ -118,6 +118,57 @@ impl Bucket {
     }
 }
 
+/// How one group_by entry groups its field:
+///   "seniority"            Plain: each distinct value
+///   "hired_on:month"       Bucket: dates by week/month/quarter/year
+///   "tenure_years:bin:5"   Bin: numbers in ranges of 5 (0–5, 5–10, …)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Grouping {
+    Plain,
+    Bucket(Bucket),
+    Bin(f64),
+}
+
+/// Largest range width accepted (and the smallest is anything above 0).
+const MAX_BIN: f64 = 1e15;
+
+/// Split a group_by entry into its field key and how it groups. Words are
+/// matched against closed lists; a bin width is parsed as a number and
+/// travels as a bind, so nothing here reaches SQL as text.
+pub fn parse_group(key: &str) -> Result<(&str, Grouping), AppError> {
+    let Some((field, rest)) = key.split_once(':') else {
+        return Ok((key, Grouping::Plain));
+    };
+    if let Some(width) = rest.strip_prefix("bin:") {
+        let n: f64 = width
+            .trim()
+            .parse()
+            .map_err(|_| bad(format!("'{width}' isn't a range width; use a number like 5")))?;
+        if !(n.is_finite() && n > 0.0 && n <= MAX_BIN) {
+            return Err(bad("a range width must be a number above 0"));
+        }
+        return Ok((field, Grouping::Bin(n)));
+    }
+    let b = Bucket::parse(rest)
+        .ok_or_else(|| bad(format!("'{rest}' isn't a date grouping (use week, month, quarter or year)")))?;
+    Ok((field, Grouping::Bucket(b)))
+}
+
+/// The output column key a grouping produces (mirrored by the console).
+fn group_key(f: &Field, g: Grouping) -> String {
+    match g {
+        Grouping::Plain => f.key.to_string(),
+        Grouping::Bucket(b) => format!("{}__{}", f.key, b.word()),
+        Grouping::Bin(_) => format!("{}__bin", f.key),
+    }
+}
+
+/// "5", "0.5", "2.25": a width as people write it, for labels.
+fn width_text(n: f64) -> String {
+    let s = format!("{n:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Filter {
     pub field: String,
@@ -287,6 +338,11 @@ pub struct OutColumn {
     /// Set on a date grouped by week/month/quarter/year.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bucket: Option<Bucket>,
+    /// Set on a number grouped into ranges: the width of each range. The
+    /// value is the range's lower end, so 5 with bin 5 means "5 to under 10".
+    /// A binned column is a grouping (a dimension), not a measure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bin: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -350,33 +406,49 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
             return Err(bad(format!("at most {MAX_MEASURES} measures")));
         }
         for key in &spec.group_by {
-            // "field" or "field:bucket". The bucket word is matched against
-            // a closed list; only the matched constant reaches SQL.
-            let (field_key, bucket) = match key.split_once(':') {
-                Some((k, b)) => (
-                    k,
-                    Some(Bucket::parse(b).ok_or_else(|| {
-                        bad(format!("'{b}' isn't a date grouping (use week, month, quarter or year)"))
-                    })?),
-                ),
-                None => (key.as_str(), None),
-            };
+            let (field_key, grouping) = parse_group(key)?;
             let f = lookup(src, field_key, "group by")?;
-            match bucket {
-                None => {
+            let out_key = group_key(f, grouping);
+            match grouping {
+                Grouping::Plain => {
                     select.push(expr(f));
-                    columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind, bucket: None });
+                    columns.push(OutColumn { key: out_key, label: f.label.into(), kind: f.kind, bucket: None, bin: None });
                 }
-                Some(b) => {
+                Grouping::Bucket(b) => {
                     if f.kind != Kind::Date {
                         return Err(bad(format!("only dates can be grouped by {}; '{}' isn't a date", b.word(), f.label)));
                     }
                     select.push(format!("date_trunc('{}', {})::date", b.word(), expr(f)));
                     columns.push(OutColumn {
-                        key: format!("{}__{}", f.key, b.word()),
+                        key: out_key,
                         label: format!("{} ({})", f.label, b.word()),
                         kind: Kind::Date,
                         bucket: Some(b),
+                        bin: None,
+                    });
+                }
+                Grouping::Bin(w) => {
+                    if !matches!(f.kind, Kind::Int | Kind::Number | Kind::Money | Kind::Percent) {
+                        return Err(bad(format!("only numbers can be grouped into ranges; '{}' isn't a number", f.label)));
+                    }
+                    if f.kind == Kind::Int && w.fract() != 0.0 {
+                        return Err(bad(format!("'{}' is a whole number, so its ranges need a whole-number width", f.label)));
+                    }
+                    // Lower end of the value's range: floor(v / w) * w. The
+                    // width is a bind; the same placeholder is used twice.
+                    binds.push(Bind::Float(w));
+                    let p = format!("${}", binds.len());
+                    select.push(format!(
+                        "(floor({}::float8 / {p}::float8) * {p}::float8)::{}",
+                        expr(f),
+                        f.kind.pg_type()
+                    ));
+                    columns.push(OutColumn {
+                        key: out_key,
+                        label: format!("{} (ranges of {})", f.label, width_text(w)),
+                        kind: f.kind,
+                        bucket: None,
+                        bin: Some(w),
                     });
                 }
             }
@@ -403,7 +475,7 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
         for key in keys {
             let f = lookup(src, key, "column")?;
             select.push(expr(f));
-            columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind, bucket: None });
+            columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind, bucket: None, bin: None });
         }
     }
 
@@ -476,7 +548,7 @@ fn measure(src: &Source, m: &Measure) -> Result<(String, OutColumn), AppError> {
     if m.agg == Agg::Count {
         return Ok((
             "count(*)::int8".into(),
-            OutColumn { key: "count".into(), label: "Count".into(), kind: Kind::Int, bucket: None },
+            OutColumn { key: "count".into(), label: "Count".into(), kind: Kind::Int, bucket: None, bin: None },
         ));
     }
     let f = lookup(src, &m.field, "measure")?;
@@ -502,7 +574,7 @@ fn measure(src: &Source, m: &Measure) -> Result<(String, OutColumn), AppError> {
             key: format!("{}__{}", agg_word(m.agg), f.key),
             label: format!("{} {}", agg_label(m.agg), f.label.to_lowercase()),
             kind,
-            bucket: None,
+            bucket: None, bin: None,
         },
     ))
 }
@@ -626,6 +698,217 @@ fn scalar_value(f: &Field, v: &Value) -> Result<Bind, AppError> {
             .ok_or_else(|| bad(format!("'{}' needs a number", f.label))),
         Kind::Bool => Err(bad("yes/no fields use 'is yes' or 'is no'")),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Derived reports: drilling into a mark, and dashboard filters
+// ---------------------------------------------------------------------------
+// Both take a spec and return a NEW spec that compile() then validates like
+// any other, so they can't produce anything a person couldn't have built by
+// hand in the builder. Neither touches SQL.
+
+/// DRILL DOWN: the rows behind one mark of a summarized report.
+///
+/// `point` names output columns of the summary (the keys a chart uses) and
+/// the value clicked, e.g. {"seniority": "senior", "hired_on__year":
+/// "2023-01-01"}. The result is a list report over the same component with
+/// the same filters, plus one filter per point value:
+///   plain value      is (or "is empty" for a blank)
+///   date bucket      on or after the bucket's start AND before the next one
+///   number range     ≥ the range's lower end AND < the lower end + width
+///   yes/no           is yes / is no
+/// An empty point drills into every row (a big-number chart).
+pub fn drill(spec: &ReportSpec, point: &serde_json::Map<String, Value>) -> Result<ReportSpec, AppError> {
+    let src = catalog::source(&spec.source)
+        .ok_or_else(|| bad(format!("unknown data component '{}'", spec.source)))?;
+    if spec.group_by.is_empty() && spec.measures.is_empty() {
+        return Err(bad("this report already lists its rows"));
+    }
+    let mut filters = spec.filters.clone();
+    // The component's usual columns, then each grouped field, so the rows
+    // show why they matched.
+    let mut columns: Vec<String> = src.default_columns.iter().map(|c| c.to_string()).collect();
+    let mut matched = 0;
+    for g in &spec.group_by {
+        let (field_key, grouping) = parse_group(g)?;
+        let f = lookup(src, field_key, "group by")?;
+        if !columns.iter().any(|c| c == f.key) {
+            columns.push(f.key.to_string());
+        }
+        let Some(v) = point.get(&group_key(f, grouping)) else { continue };
+        matched += 1;
+        filters.extend(point_filters(f, grouping, v)?);
+    }
+    if matched != point.len() {
+        return Err(bad("that point names a column that isn't one of this report's groupings"));
+    }
+    Ok(ReportSpec {
+        source: spec.source.clone(),
+        columns,
+        filters,
+        group_by: Vec::new(),
+        measures: Vec::new(),
+        sort: Vec::new(),
+        limit: Some(DEFAULT_LIMIT),
+        chart: None,
+    })
+}
+
+fn flt(f: &Field, op: Op, value: Value) -> Filter {
+    Filter { field: f.key.to_string(), op, value }
+}
+
+fn point_filters(f: &Field, g: Grouping, v: &Value) -> Result<Vec<Filter>, AppError> {
+    if v.is_null() {
+        // A yes/no field has no "is empty"; its blanks can't be singled out,
+        // so the drill leaves that grouping unfiltered.
+        return Ok(if f.kind == Kind::Bool { vec![] } else { vec![flt(f, Op::IsEmpty, Value::Null)] });
+    }
+    Ok(match g {
+        Grouping::Bucket(b) => {
+            let start = v
+                .as_str()
+                .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                .ok_or_else(|| bad(format!("'{}' needs a date", f.label)))?;
+            let months = |n| start.checked_add_months(chrono::Months::new(n));
+            let end = match b {
+                Bucket::Week => start.checked_add_days(chrono::Days::new(7)),
+                Bucket::Month => months(1),
+                Bucket::Quarter => months(3),
+                Bucket::Year => months(12),
+            }
+            .ok_or_else(|| bad("that date is out of range"))?;
+            vec![
+                flt(f, Op::Gte, Value::String(start.to_string())),
+                flt(f, Op::Lt, Value::String(end.to_string())),
+            ]
+        }
+        Grouping::Bin(w) => {
+            let lo = number(v).ok_or_else(|| bad(format!("'{}' needs a number", f.label)))?;
+            vec![flt(f, Op::Gte, serde_json::json!(lo)), flt(f, Op::Lt, serde_json::json!(lo + w))]
+        }
+        Grouping::Plain => match f.kind {
+            Kind::Bool => vec![flt(f, if v.as_bool() == Some(true) { Op::IsTrue } else { Op::IsFalse }, Value::Null)],
+            Kind::Text if v.as_str().is_some_and(|s| s.trim().is_empty()) => vec![flt(f, Op::IsEmpty, Value::Null)],
+            _ => vec![flt(f, Op::Eq, v.clone())],
+        },
+    })
+}
+
+/// What a dashboard's filter bar holds right now.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DashFilters {
+    /// YYYY-MM-DD, inclusive.
+    #[serde(default)]
+    pub date_from: Option<String>,
+    #[serde(default)]
+    pub date_to: Option<String>,
+    /// Field key -> the values chosen ("seniority" -> ["senior", "lead"]).
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// How a dashboard tile picks the date its date range applies to.
+pub const DATE_FIELD_NONE: &str = "none";
+
+#[derive(Debug)]
+pub struct Applied {
+    pub spec: ReportSpec,
+    /// Label of the date field the range was applied to, if any.
+    pub date_field: Option<&'static str>,
+    /// Labels of chosen filters this tile's data has no field for.
+    pub not_applied: Vec<String>,
+}
+
+/// The date field a tile's date range applies to. `choice` is the tile's
+/// setting: None = automatic (the first date the report groups by), "none" =
+/// never, or a field key.
+pub fn tile_date_field(spec: &ReportSpec, choice: Option<&str>) -> Result<Option<&'static Field>, AppError> {
+    let src = catalog::source(&spec.source)
+        .ok_or_else(|| bad(format!("unknown data component '{}'", spec.source)))?;
+    match choice {
+        Some(DATE_FIELD_NONE) => Ok(None),
+        Some(k) => {
+            let f = lookup(src, k, "dashboard date range")?;
+            if f.kind != Kind::Date {
+                return Err(bad(format!("'{}' isn't a date, so a date range can't apply to it", f.label)));
+            }
+            Ok(Some(f))
+        }
+        None => {
+            for g in &spec.group_by {
+                let (k, _) = parse_group(g)?;
+                if let Some(f) = src.field(k).filter(|f| f.kind == Kind::Date) {
+                    return Ok(Some(f));
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// DASHBOARD FILTERS: the tile's report, narrowed by the dashboard's filter
+/// bar. The date range lands on the tile's date field; each value filter
+/// becomes "is one of" on the field with that key, where the tile's
+/// component has it as text. Filters a component has no field for are
+/// reported back, so the tile can say it isn't narrowed by them.
+pub fn apply_dashboard(spec: &ReportSpec, date_choice: Option<&str>, chosen: &DashFilters) -> Result<Applied, AppError> {
+    let src = catalog::source(&spec.source)
+        .ok_or_else(|| bad(format!("unknown data component '{}'", spec.source)))?;
+    let mut out = spec.clone();
+    let mut not_applied = Vec::new();
+    let date_field = tile_date_field(spec, date_choice)?;
+
+    let parse = |s: &Option<String>| -> Result<Option<chrono::NaiveDate>, AppError> {
+        match s.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(d) => chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                .map(Some)
+                .map_err(|_| bad(format!("'{d}' isn't a date (YYYY-MM-DD)"))),
+        }
+    };
+    let (from, to) = (parse(&chosen.date_from)?, parse(&chosen.date_to)?);
+    if let (Some(a), Some(b)) = (from, to) {
+        if a > b {
+            return Err(bad("the date range starts after it ends"));
+        }
+    }
+    if from.is_some() || to.is_some() {
+        match date_field {
+            Some(f) => {
+                if let Some(a) = from {
+                    out.filters.push(flt(f, Op::Gte, Value::String(a.to_string())));
+                }
+                if let Some(b) = to {
+                    out.filters.push(flt(f, Op::Lte, Value::String(b.to_string())));
+                }
+            }
+            None => not_applied.push("Date range".to_string()),
+        }
+    }
+
+    for (key, values) in &chosen.values {
+        let values: Vec<Value> = values
+            .iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(|v| Value::String(v.to_string()))
+            .collect();
+        if values.is_empty() {
+            continue;
+        }
+        match src.field(key).filter(|f| f.kind == Kind::Text) {
+            Some(f) => out.filters.push(flt(f, Op::In, Value::Array(values))),
+            None => not_applied.push(field_label_anywhere(key).unwrap_or(key).to_string()),
+        }
+    }
+    Ok(Applied { spec: out, date_field: date_field.map(|f| f.label), not_applied })
+}
+
+/// A field's label from whichever component has it (keys mean the same
+/// thing across components: "seniority" is always a person's seniority).
+pub fn field_label_anywhere(key: &str) -> Option<&'static str> {
+    catalog::SOURCES.iter().find_map(|s| s.field(key)).map(|f| f.label)
 }
 
 // ---------------------------------------------------------------------------
@@ -873,8 +1156,8 @@ mod tests {
     fn csv_quotes_and_defuses_formulas() {
         let r = ReportResult {
             columns: vec![
-                OutColumn { key: "a".into(), label: "Name".into(), kind: Kind::Text, bucket: None },
-                OutColumn { key: "b".into(), label: "Value".into(), kind: Kind::Money, bucket: None },
+                OutColumn { key: "a".into(), label: "Name".into(), kind: Kind::Text, bucket: None, bin: None },
+                OutColumn { key: "b".into(), label: "Value".into(), kind: Kind::Money, bucket: None, bin: None },
             ],
             rows: vec![
                 vec![json!("=HYPERLINK(\"x\")"), json!(-5.5)],
@@ -912,6 +1195,127 @@ mod tests {
         // The bucket is never spliced from input: an injection attempt is just an unknown bucket.
         let e = compile(&spec(json!({"source": "people", "group_by": ["hired_on:month') --"]}))).unwrap_err();
         assert!(e.to_string().contains("isn't a date grouping"), "{e}");
+    }
+
+    #[test]
+    fn number_ranges_bind_the_width_and_key_by_field() {
+        let c = compile(&spec(json!({
+            "source": "people", "group_by": ["tenure_years:bin:2.5"],
+            "filters": [{"field": "seniority", "op": "eq", "value": "senior"}]
+        }))).unwrap();
+        // The width is $1 (pushed while building SELECT); the filter is $2.
+        assert!(c.sql.contains("(floor((round(((current_date - p.hired_on) / 365.25)::numeric, 1))::float8::float8 / $1::float8) * $1::float8)::float8 AS c0"), "{}", c.sql);
+        assert_eq!(c.binds, vec![Bind::Float(2.5), Bind::Text("senior".into())]);
+        assert!(c.sql.contains("= $2::text"), "{}", c.sql);
+        assert_eq!(c.columns[0].key, "tenure_years__bin");
+        assert_eq!(c.columns[0].label, "Tenure (years) (ranges of 2.5)");
+        assert_eq!(c.columns[0].bin, Some(2.5));
+    }
+
+    #[test]
+    fn number_ranges_reject_bad_widths_and_non_numbers() {
+        for (g, msg) in [
+            ("tenure_years:bin:0", "above 0"),
+            ("tenure_years:bin:-3", "above 0"),
+            ("tenure_years:bin:abc", "isn't a range width"),
+            ("tenure_years:bin:1); DROP", "isn't a range width"),
+            ("seniority:bin:5", "only numbers"),
+            ("current_certs:bin:1.5", "whole-number width"),
+        ] {
+            let e = compile(&spec(json!({"source": "people", "group_by": [g]}))).unwrap_err();
+            assert!(e.to_string().contains(msg), "{g}: {e}");
+        }
+    }
+
+    fn point(v: Value) -> serde_json::Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn drill_turns_a_mark_into_filters_on_the_same_rows() {
+        let summary = spec(json!({
+            "source": "people",
+            "filters": [{"field": "is_active", "op": "is_true"}],
+            "group_by": ["seniority", "hired_on:quarter", "tenure_years:bin:5", "is_active"],
+            "chart": {"type": "bar", "x": "seniority", "y": "count"}
+        }));
+        let d = drill(&summary, &point(json!({
+            "seniority": "senior",
+            "hired_on__quarter": "2026-10-01",
+            "tenure_years__bin": 5.0,
+            "is_active": false
+        }))).unwrap();
+        assert!(d.group_by.is_empty() && d.measures.is_empty() && d.chart.is_none());
+        assert_eq!(d.columns, ["person", "title", "seniority", "practices", "current_load", "hired_on", "tenure_years", "is_active"]);
+        let got: Vec<(String, Op, Value)> = d.filters.iter().map(|f| (f.field.clone(), f.op, f.value.clone())).collect();
+        assert_eq!(got, vec![
+            ("is_active".into(), Op::IsTrue, Value::Null),        // the report's own filter stays
+            ("seniority".into(), Op::Eq, json!("senior")),
+            ("hired_on".into(), Op::Gte, json!("2026-10-01")),
+            ("hired_on".into(), Op::Lt, json!("2027-01-01")),     // quarter end crosses the year
+            ("tenure_years".into(), Op::Gte, json!(5.0)),
+            ("tenure_years".into(), Op::Lt, json!(10.0)),
+            ("is_active".into(), Op::IsFalse, Value::Null),
+        ]);
+        // The drilled report is itself a valid report.
+        compile(&d).unwrap();
+    }
+
+    #[test]
+    fn drill_handles_blanks_whole_reports_and_bad_points() {
+        let summary = spec(json!({"source": "people", "group_by": ["seniority", "hired_on:week"]}));
+        let d = drill(&summary, &point(json!({"seniority": null, "hired_on__week": "2026-12-28"}))).unwrap();
+        let ops: Vec<(&str, Op)> = d.filters.iter().map(|f| (f.field.as_str(), f.op)).collect();
+        assert_eq!(ops, [("seniority", Op::IsEmpty), ("hired_on", Op::Gte), ("hired_on", Op::Lt)]);
+        assert_eq!(d.filters[2].value, json!("2027-01-04"));
+        compile(&d).unwrap();
+
+        // A big number (measures, no groups) drills into every row.
+        let total = spec(json!({"source": "people", "measures": [{"agg": "count"}]}));
+        assert!(drill(&total, &point(json!({}))).unwrap().filters.is_empty());
+
+        let e = drill(&summary, &point(json!({"title": "x"}))).unwrap_err();
+        assert!(e.to_string().contains("isn't one of this report's groupings"), "{e}");
+        let e = drill(&spec(json!({"source": "people"})), &point(json!({}))).unwrap_err();
+        assert!(e.to_string().contains("already lists"), "{e}");
+    }
+
+    #[test]
+    fn dashboard_filters_land_on_matching_fields_and_report_the_rest() {
+        let by_year = spec(json!({"source": "people", "group_by": ["hired_on:year", "seniority"]}));
+        let chosen = DashFilters {
+            date_from: Some("2024-01-01".into()),
+            date_to: Some("2025-12-31".into()),
+            values: [
+                ("seniority".to_string(), vec!["senior".to_string(), " lead ".to_string()]),
+                ("stage".to_string(), vec!["capture".to_string()]),
+                ("practices".to_string(), vec![]),
+            ].into_iter().collect(),
+        };
+        let a = apply_dashboard(&by_year, None, &chosen).unwrap();
+        assert_eq!(a.date_field, Some("Hired"));
+        assert_eq!(a.not_applied, ["Stage"]);
+        let got: Vec<(String, Op, Value)> = a.spec.filters.iter().map(|f| (f.field.clone(), f.op, f.value.clone())).collect();
+        assert_eq!(got, vec![
+            ("hired_on".into(), Op::Gte, json!("2024-01-01")),
+            ("hired_on".into(), Op::Lte, json!("2025-12-31")),
+            ("seniority".into(), Op::In, json!(["senior", "lead"])),
+        ]);
+        compile(&a.spec).unwrap();
+
+        // No date grouping and no chosen date field: the range is reported, not guessed.
+        let plain = spec(json!({"source": "people", "group_by": ["seniority"]}));
+        let a = apply_dashboard(&plain, None, &chosen).unwrap();
+        assert_eq!(a.date_field, None);
+        assert_eq!(a.not_applied, ["Date range", "Stage"]);
+        // ...unless the tile names one, or says never.
+        assert_eq!(apply_dashboard(&plain, Some("hired_on"), &chosen).unwrap().date_field, Some("Hired"));
+        assert_eq!(apply_dashboard(&by_year, Some(DATE_FIELD_NONE), &chosen).unwrap().date_field, None);
+
+        let e = apply_dashboard(&plain, Some("seniority"), &chosen).unwrap_err();
+        assert!(e.to_string().contains("isn't a date"), "{e}");
+        let backwards = DashFilters { date_from: Some("2026-02-01".into()), date_to: Some("2026-01-01".into()), ..Default::default() };
+        assert!(apply_dashboard(&by_year, None, &backwards).unwrap_err().to_string().contains("starts after"));
     }
 
     #[test]
