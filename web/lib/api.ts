@@ -264,8 +264,22 @@ export interface ReportSpec {
   measures: { agg: string; field: string }[];
   sort: { key: string; desc: boolean }[];
   limit: number | null;
+  /** How to draw it (Show Me). Absent or null = Show Me's recommendation. */
+  chart?: ChartSpec | null;
 }
-export interface ReportColumn { key: string; label: string; kind: FieldKind }
+/** Mirrors engine.rs Chart. Slots name OUTPUT column keys. */
+export type ChartKind =
+  | "table" | "number" | "bar" | "stacked_bar" | "line" | "area" | "share" | "scatter" | "heatmap";
+export interface ChartSpec {
+  type: ChartKind;
+  x?: string;
+  y?: string;
+  series?: string;
+  value?: string;
+}
+/** Date grouping (engine.rs Bucket): group_by "hired_on:month". */
+export type Bucket = "week" | "month" | "quarter" | "year";
+export interface ReportColumn { key: string; label: string; kind: FieldKind; bucket?: Bucket }
 export interface ReportResult {
   columns: ReportColumn[];
   rows: (string | number | boolean | null)[][];

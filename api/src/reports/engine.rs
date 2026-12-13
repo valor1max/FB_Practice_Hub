@@ -41,6 +41,81 @@ pub struct ReportSpec {
     #[serde(default)]
     pub sort: Vec<Sort>,
     pub limit: Option<i64>,
+    /// How to draw the result (Show Me). Presentation only: it never changes
+    /// the SQL, but compile() checks every key it names is a column of the
+    /// result, so a saved chart can't point at a field that was removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Chart>,
+}
+
+/// A chart over the report's OUTPUT columns (the keys in ReportResult).
+/// Which slots a type uses:
+///   bar / stacked_bar / line / area   x = category or date, y = measure,
+///                                     series = optional 2nd grouping (color)
+///   share                             x = the parts, y = measure
+///   number                            y = the measure to show big
+///   scatter                           x and y = two numbers, series = optional
+///   heatmap                           x and y = two groupings, value = measure
+///   table                             nothing: the plain table
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Chart {
+    #[serde(rename = "type")]
+    pub kind: ChartKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChartKind {
+    Table,
+    Number,
+    Bar,
+    StackedBar,
+    Line,
+    Area,
+    Share,
+    Scatter,
+    Heatmap,
+}
+
+/// Date grouping: `"hired_on:month"` in group_by groups by the first day of
+/// each month. The output column is keyed `hired_on__month`, still a date
+/// (so it sorts and charts in time order), and carries `bucket` so the
+/// console labels it "Nov 2026" rather than "2026-11-01".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bucket {
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
+
+impl Bucket {
+    fn parse(s: &str) -> Option<Bucket> {
+        match s {
+            "week" => Some(Bucket::Week),
+            "month" => Some(Bucket::Month),
+            "quarter" => Some(Bucket::Quarter),
+            "year" => Some(Bucket::Year),
+            _ => None,
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Bucket::Week => "week",
+            Bucket::Month => "month",
+            Bucket::Quarter => "quarter",
+            Bucket::Year => "year",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,6 +284,9 @@ pub struct OutColumn {
     pub key: String,
     pub label: String,
     pub kind: Kind,
+    /// Set on a date grouped by week/month/quarter/year.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<Bucket>,
 }
 
 #[derive(Debug)]
@@ -272,9 +350,36 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
             return Err(bad(format!("at most {MAX_MEASURES} measures")));
         }
         for key in &spec.group_by {
-            let f = lookup(src, key, "group by")?;
-            select.push(expr(f));
-            columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind });
+            // "field" or "field:bucket". The bucket word is matched against
+            // a closed list; only the matched constant reaches SQL.
+            let (field_key, bucket) = match key.split_once(':') {
+                Some((k, b)) => (
+                    k,
+                    Some(Bucket::parse(b).ok_or_else(|| {
+                        bad(format!("'{b}' isn't a date grouping (use week, month, quarter or year)"))
+                    })?),
+                ),
+                None => (key.as_str(), None),
+            };
+            let f = lookup(src, field_key, "group by")?;
+            match bucket {
+                None => {
+                    select.push(expr(f));
+                    columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind, bucket: None });
+                }
+                Some(b) => {
+                    if f.kind != Kind::Date {
+                        return Err(bad(format!("only dates can be grouped by {}; '{}' isn't a date", b.word(), f.label)));
+                    }
+                    select.push(format!("date_trunc('{}', {})::date", b.word(), expr(f)));
+                    columns.push(OutColumn {
+                        key: format!("{}__{}", f.key, b.word()),
+                        label: format!("{} ({})", f.label, b.word()),
+                        kind: Kind::Date,
+                        bucket: Some(b),
+                    });
+                }
+            }
         }
         group_count = spec.group_by.len();
         // Grouping with no measure still deserves a number: count the rows.
@@ -298,7 +403,7 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
         for key in keys {
             let f = lookup(src, key, "column")?;
             select.push(expr(f));
-            columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind });
+            columns.push(OutColumn { key: f.key.into(), label: f.label.into(), kind: f.kind, bucket: None });
         }
     }
 
@@ -333,6 +438,10 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
         order.push("1 ASC NULLS LAST".into());
     }
 
+    if let Some(chart) = &spec.chart {
+        check_chart(chart, &columns)?;
+    }
+
     let select_sql = select
         .iter()
         .enumerate()
@@ -349,11 +458,25 @@ pub fn compile(spec: &ReportSpec) -> Result<Compiled, AppError> {
     Ok(Compiled { sql, binds, columns, limit })
 }
 
+/// Every key a chart names must be a column of this report's result.
+fn check_chart(chart: &Chart, columns: &[OutColumn]) -> Result<(), AppError> {
+    for (slot, key) in [("x", &chart.x), ("y", &chart.y), ("series", &chart.series), ("value", &chart.value)] {
+        if let Some(k) = key {
+            if !columns.iter().any(|c| &c.key == k) {
+                return Err(bad(format!(
+                    "the chart's {slot} uses '{k}', which isn't a column in this report; pick the chart again"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn measure(src: &Source, m: &Measure) -> Result<(String, OutColumn), AppError> {
     if m.agg == Agg::Count {
         return Ok((
             "count(*)::int8".into(),
-            OutColumn { key: "count".into(), label: "Count".into(), kind: Kind::Int },
+            OutColumn { key: "count".into(), label: "Count".into(), kind: Kind::Int, bucket: None },
         ));
     }
     let f = lookup(src, &m.field, "measure")?;
@@ -379,6 +502,7 @@ fn measure(src: &Source, m: &Measure) -> Result<(String, OutColumn), AppError> {
             key: format!("{}__{}", agg_word(m.agg), f.key),
             label: format!("{} {}", agg_label(m.agg), f.label.to_lowercase()),
             kind,
+            bucket: None,
         },
     ))
 }
@@ -749,8 +873,8 @@ mod tests {
     fn csv_quotes_and_defuses_formulas() {
         let r = ReportResult {
             columns: vec![
-                OutColumn { key: "a".into(), label: "Name".into(), kind: Kind::Text },
-                OutColumn { key: "b".into(), label: "Value".into(), kind: Kind::Money },
+                OutColumn { key: "a".into(), label: "Name".into(), kind: Kind::Text, bucket: None },
+                OutColumn { key: "b".into(), label: "Value".into(), kind: Kind::Money, bucket: None },
             ],
             rows: vec![
                 vec![json!("=HYPERLINK(\"x\")"), json!(-5.5)],
@@ -764,5 +888,53 @@ mod tests {
             csv,
             "Name,Value\r\n\"'=HYPERLINK(\"\"x\"\")\",-5.5\r\nBig,48000000\r\n\"Smith, \"\"Jo\"\"\",\r\n"
         );
+    }
+
+    #[test]
+    fn date_grouping_truncates_and_keys_by_bucket() {
+        let c = compile(&spec(json!({
+            "source": "people", "group_by": ["hired_on:quarter"],
+            "sort": [{"key": "hired_on__quarter"}]
+        }))).unwrap();
+        assert!(c.sql.contains("date_trunc('quarter', (p.hired_on)::date)::date AS c0"), "{}", c.sql);
+        assert_eq!(c.columns[0].key, "hired_on__quarter");
+        assert_eq!(c.columns[0].label, "Hired (quarter)");
+        assert_eq!(c.columns[0].bucket, Some(Bucket::Quarter));
+        assert!(c.sql.contains("GROUP BY 1"));
+    }
+
+    #[test]
+    fn date_grouping_rejects_unknown_buckets_and_non_dates() {
+        let e = compile(&spec(json!({"source": "people", "group_by": ["hired_on:decade"]}))).unwrap_err();
+        assert!(e.to_string().contains("isn't a date grouping"), "{e}");
+        let e = compile(&spec(json!({"source": "people", "group_by": ["seniority:month"]}))).unwrap_err();
+        assert!(e.to_string().contains("only dates"), "{e}");
+        // The bucket is never spliced from input: an injection attempt is just an unknown bucket.
+        let e = compile(&spec(json!({"source": "people", "group_by": ["hired_on:month') --"]}))).unwrap_err();
+        assert!(e.to_string().contains("isn't a date grouping"), "{e}");
+    }
+
+    #[test]
+    fn chart_keys_must_be_result_columns() {
+        let ok = compile(&spec(json!({
+            "source": "people", "group_by": ["seniority"],
+            "chart": {"type": "bar", "x": "seniority", "y": "count"}
+        })));
+        assert!(ok.is_ok());
+        let e = compile(&spec(json!({
+            "source": "people", "group_by": ["seniority"],
+            "chart": {"type": "bar", "x": "title", "y": "count"}
+        }))).unwrap_err();
+        assert!(e.to_string().contains("chart's x uses 'title'"), "{e}");
+    }
+
+    #[test]
+    fn chart_round_trips_through_json() {
+        let s = spec(json!({"source": "people", "chart": {"type": "stacked_bar", "x": "a", "series": "b"}}));
+        let back = serde_json::to_value(&s).unwrap();
+        assert_eq!(back["chart"], json!({"type": "stacked_bar", "x": "a", "series": "b"}));
+        // Old saved specs (no chart) still load, and don't grow a null.
+        let old = spec(json!({"source": "people"}));
+        assert!(serde_json::to_value(&old).unwrap().get("chart").is_none());
     }
 }

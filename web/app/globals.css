@@ -634,3 +634,116 @@ tr.ft-last td { border-bottom: none; }
 .btn.quiet.danger:hover { border-color: var(--red); }
 .holders-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }
 .holders-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); min-width: 260px; }
+
+/* ---- Report charts (ReportChart.tsx, ShowMe.tsx) --------------------------
+   CATEGORICAL colors in a fixed order, validated with the data-viz method's
+   checker against THIS console's surfaces (light #FFFFFF, dark #1A2129):
+   lightness band, chroma, colorblind separation of neighbors and normal-
+   vision separation all pass in both themes. In light mode slots 2–5 are
+   under 3:1 against white, so charts always carry a legend and the table
+   below them (the required relief). Never reorder these, never add a 9th.
+   SEQUENTIAL (heatmaps) is one blue ramp; low values recede toward the
+   surface in both themes, so the dark ramp runs the other way. */
+:root {
+  --viz-1: light-dark(#257de0, #338ced);
+  --viz-2: light-dark(#f47230, #e76624);
+  --viz-3: light-dark(#00b894, #00a888);
+  --viz-4: light-dark(#f2a600, #d28e05);
+  --viz-5: light-dark(#ee7fac, #e24d8b);
+  --viz-6: light-dark(#008a17, #0aac23);
+  --viz-7: light-dark(#6a4ce2, #9887ef);
+  --viz-8: light-dark(#ec4647, #eb6263);
+  --viz-other: light-dark(#a7b0b9, #55616d);   /* "Other": de-emphasis gray */
+  --viz-seq-1: light-dark(#cce3fd, #0e3d7e);
+  --viz-seq-2: light-dark(#9dc8f7, #1757ac);
+  --viz-seq-3: light-dark(#6aabf1, #2370cd);
+  --viz-seq-4: light-dark(#338ced, #338ced);
+  --viz-seq-5: light-dark(#2370cd, #6aabf1);
+  --viz-seq-6: light-dark(#1757ac, #9dc8f7);
+  --viz-seq-7: light-dark(#0e3d7e, #cce3fd);
+  --viz-grid: color-mix(in srgb, var(--line) 55%, var(--surface));
+  --viz-base: light-dark(#b9c1c8, #4a5561);
+}
+.viz {
+  position: relative;
+  margin: 0 0 16px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.viz svg { display: block; overflow: visible; }
+.viz-caption { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.viz-grid { stroke: var(--viz-grid); stroke-width: 1; }
+.viz-base { stroke: var(--viz-base); stroke-width: 1; }
+.viz-tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.viz-label { fill: var(--ink); font-size: 13px; }
+.viz-value { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.viz-axis-title { fill: var(--muted); font-size: 12px; }
+.viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz-dot { stroke: var(--surface); stroke-width: 2; }        /* the 2px surface ring */
+.viz-crosshair { stroke: var(--muted); stroke-width: 1; }
+.viz-hit { fill: transparent; }
+.viz-mark-group { cursor: default; outline: none; }
+.viz-mark-group:hover path, .viz-mark-group:focus path,
+.viz-mark-group:hover .viz-dot, .viz-mark-group:focus .viz-dot { filter: brightness(1.12); }
+.viz-mark-group:focus-visible .viz-hit { stroke: var(--act); stroke-width: 1.5; }
+.viz svg:focus-visible, .viz-cell:focus-visible, .viz-share-part:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+.viz-cell:hover { filter: brightness(1.12); }
+
+.viz-legend { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink); }
+.viz-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.viz-key { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.viz-key-line { width: 14px; height: 2px; border-radius: 1px; flex: none; }
+
+.viz-tip {
+  position: absolute; z-index: 5; pointer-events: none;
+  min-width: 140px; max-width: 240px;
+  padding: 8px 10px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / .35);
+  font-size: 13px;
+}
+.viz-tip-title { color: var(--muted); font-size: 12px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.viz-tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.viz-tip-row strong { font-variant-numeric: tabular-nums; }
+
+.viz-hero { padding: 6px 2px 4px; }
+.viz-hero-label { color: var(--muted); font-size: 14px; }
+.viz-hero-value { font-size: 52px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+.viz-hero-more { display: flex; gap: 28px; margin: 10px 0 0; }
+.viz-hero-more dt { color: var(--muted); font-size: 12px; }
+.viz-hero-more dd { margin: 0; font-size: 15px; font-weight: 600; }
+
+/* Share of total: one tall segmented bar, 28px, 4px corners, 2px gaps. */
+.viz-share { display: flex; gap: 2px; height: 28px; margin: 4px 0 6px; }
+.viz-share-part {
+  min-width: 2px; border-radius: 4px;
+  display: flex; align-items: center; padding: 0 8px;
+  color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.viz-share-part.dark-ink { color: light-dark(#0b0b0b, #fff); }   /* yellow fill in light mode */
+
+.viz-steps { display: flex; align-items: center; gap: 2px; margin: 0 0 8px; }
+.viz-steps .muted { margin: 0 6px; }
+.viz-step { width: 22px; height: 10px; border-radius: 2px; }
+
+/* Show Me strip */
+.showme { margin: 0 0 12px; }
+.showme-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.showme-btn {
+  font: inherit; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 5px;
+  background: var(--surface); color: var(--muted);
+  cursor: pointer;
+}
+.showme-btn:hover:not(:disabled) { color: var(--ink); background: var(--paper); }
+.showme-btn.on { color: var(--ink); border-color: var(--act); box-shadow: inset 0 0 0 1px var(--act); font-weight: 600; }
+.showme-btn:disabled { opacity: .45; cursor: not-allowed; }
+.showme-rec { color: var(--act); font-size: 11px; }
+.showme-slots { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
+.showme-slots select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+.chip-bucket { font: inherit; font-size: 12px; padding: 1px 4px; margin-right: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }

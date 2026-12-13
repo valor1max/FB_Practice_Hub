@@ -8,6 +8,7 @@
 
 import type { ReportResult, FieldKind } from "@/lib/api";
 import { shortDate } from "@/lib/ui";
+import { dimLabel } from "@/lib/charts";
 import FilterTable from "@/app/FilterTable";
 
 const NUMERIC: FieldKind[] = ["int", "number", "money", "percent"];
@@ -48,9 +49,11 @@ export default function ReportTable({ result }: { result: ReportResult }) {
               <tr key={i}>
                 {row.map((v, j) => {
                   const kind = result.columns[j].kind;
+                  // Date groupings read as their bucket ("Q4 2026"), not a day.
+                  const bucketed = kind === "date" && result.columns[j].bucket && v !== null;
                   return (
                     <td key={j} className={NUMERIC.includes(kind) ? "num" : undefined}>
-                      {formatCell(v, kind)}
+                      {bucketed ? dimLabel(v, result.columns[j]) : formatCell(v, kind)}
                     </td>
                   );
                 })}

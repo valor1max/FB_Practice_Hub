@@ -9,6 +9,8 @@ import { notFound } from "next/navigation";
 import { fetchSavedReport, runSavedReport, type ReportResult, type SavedReport } from "@/lib/api";
 import { PageHead, LoadError, shortDate } from "@/lib/ui";
 import ReportTable from "../ReportTable";
+import ReportChart from "../ReportChart";
+import { resolveChart } from "@/lib/charts";
 import ArchiveReport from "./ArchiveReport";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +60,13 @@ export default async function SavedReportPage({ params }: { params: Promise<{ id
       {runError ? (
         <div className="error-note">This report can&apos;t run right now: {runError}</div>
       ) : (
-        result && <ReportTable result={result} />
+        result && (
+          <>
+            {/* The saved chart, or Show Me's pick when none was chosen. */}
+            <ReportChart result={result} chart={resolveChart(result, report.spec.chart)} sorted={report.spec.sort.length > 0} />
+            <ReportTable result={result} />
+          </>
+        )
       )}
     </>
   );

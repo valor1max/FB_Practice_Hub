@@ -14,8 +14,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ReportCatalog, ReportResult, ReportSpec, ReportSource, ValueShape } from "@/lib/api";
+import type { Bucket, ChartSpec, ReportCatalog, ReportResult, ReportSpec, ReportSource, ValueShape } from "@/lib/api";
+import { resolveChart } from "@/lib/charts";
 import ReportTable from "./ReportTable";
+import ReportChart from "./ReportChart";
+import ShowMe from "./ShowMe";
 import { runReport, saveReport } from "./actions";
 
 const AGG_LABEL: Record<string, string> = {
@@ -37,10 +40,26 @@ const OUT_LABEL: Record<string, string> = {
   max: "Latest/highest",
 };
 
+/** Date groupings (engine.rs Bucket). "" = the exact date. */
+const BUCKETS: { value: Bucket | ""; label: string }[] = [
+  { value: "", label: "exact date" },
+  { value: "week", label: "by week" },
+  { value: "month", label: "by month" },
+  { value: "quarter", label: "by quarter" },
+  { value: "year", label: "by year" },
+];
+
+/** "hired_on:month" -> ["hired_on", "month"]. */
+const splitKey = (k: string) => k.split(":") as [string, Bucket | undefined];
+
 /** Output column keys and labels, mirroring engine.rs, so sorting can name them. */
 function outputColumns(spec: ReportSpec, src: ReportSource | undefined) {
   if (!src) return [];
   const label = (k: string) => src.fields.find((f) => f.key === k)?.label ?? k;
+  const groupCol = (k: string) => {
+    const [base, bucket] = splitKey(k);
+    return bucket ? { key: `${base}__${bucket}`, label: `${label(base)} (${bucket})` } : { key: base, label: label(base) };
+  };
   const summary = spec.group_by.length > 0 || spec.measures.length > 0;
   if (!summary) {
     const cols = spec.columns.length ? spec.columns : src.default_columns;
@@ -48,7 +67,7 @@ function outputColumns(spec: ReportSpec, src: ReportSource | undefined) {
   }
   const measures = spec.measures.length ? spec.measures : [{ agg: "count", field: "" }];
   return [
-    ...spec.group_by.map((k) => ({ key: k, label: label(k) })),
+    ...spec.group_by.map(groupCol),
     ...measures.map((m) =>
       m.agg === "count"
         ? { key: "count", label: "Count" }
@@ -66,21 +85,26 @@ function blankSpec(src: ReportSource): ReportSpec {
     measures: [],
     sort: [],
     limit: 500,
+    chart: null,
   };
 }
 
 /** An ordered pick-list: add from a dropdown, reorder, remove. */
 function FieldPicker({
-  src, chosen, onChange, max, addLabel,
+  src, chosen, onChange, max, addLabel, buckets = false,
 }: {
   src: ReportSource;
   chosen: string[];
   onChange: (next: string[]) => void;
   max: number;
   addLabel: string;
+  /** Offer week/month/quarter/year on date fields (grouping only). */
+  buckets?: boolean;
 }) {
-  const remaining = src.fields.filter((f) => !chosen.includes(f.key));
-  const label = (k: string) => src.fields.find((f) => f.key === k)?.label ?? k;
+  const bases = chosen.map((k) => splitKey(k)[0]);
+  const remaining = src.fields.filter((f) => !bases.includes(f.key));
+  const label = (k: string) => src.fields.find((f) => f.key === splitKey(k)[0])?.label ?? k;
+  const isDate = (k: string) => src.fields.find((f) => f.key === splitKey(k)[0])?.kind === "date";
   const move = (i: number, d: -1 | 1) => {
     const next = [...chosen];
     [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -93,6 +117,12 @@ function FieldPicker({
           {chosen.map((k, i) => (
             <li key={k} className="chip">
               <span>{label(k)}</span>
+              {buckets && isDate(k) && (
+                <select className="chip-bucket" aria-label={`Group ${label(k)}`} value={splitKey(k)[1] ?? ""}
+                  onChange={(e) => onChange(chosen.map((x) => (x === k ? (e.target.value ? `${splitKey(k)[0]}:${e.target.value}` : splitKey(k)[0]) : x)))}>
+                  {BUCKETS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+                </select>
+              )}
               <button type="button" aria-label={`Move ${label(k)} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
               <button type="button" aria-label={`Move ${label(k)} later`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>↓</button>
               <button type="button" aria-label={`Remove ${label(k)}`} onClick={() => onChange(chosen.filter((x) => x !== k))}>×</button>
@@ -104,7 +134,13 @@ function FieldPicker({
         <select
           aria-label={addLabel}
           value=""
-          onChange={(e) => e.target.value && onChange([...chosen, e.target.value])}
+          onChange={(e) => {
+            const k = e.target.value;
+            if (!k) return;
+            // A date added as a grouping starts by month: exact dates rarely group.
+            const date = buckets && src.fields.find((f) => f.key === k)?.kind === "date";
+            onChange([...chosen, date ? `${k}:month` : k]);
+          }}
         >
           <option value="">{addLabel}…</option>
           {remaining.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
@@ -146,7 +182,10 @@ export default function ReportBuilder({
       ? { ...spec, columns: [], measures: spec.measures.length || spec.group_by.length ? spec.measures : [{ agg: "count", field: "" }] }
       : { ...spec, group_by: [], measures: [] };
     const keys = outputColumns(base, src).map((c) => c.key);
-    return { ...base, sort: base.sort.filter((s) => keys.includes(s.key)) };
+    // A chart naming a column the report no longer has goes back to Auto.
+    const c = base.chart;
+    const chartOk = !c || [c.x, c.y, c.series, c.value].every((k) => !k || keys.includes(k));
+    return { ...base, sort: base.sort.filter((s) => keys.includes(s.key)), chart: chartOk ? c ?? null : null };
   })();
   const outCols = outputColumns(effective, src);
 
@@ -154,6 +193,8 @@ export default function ReportBuilder({
     setSpec((s) => ({ ...s, ...patch }));
     setResult(null);
   };
+  // The chart is presentation only: changing it keeps the result on screen.
+  const setChart = (chart: ChartSpec | null) => setSpec((s) => ({ ...s, chart }));
 
   if (!src) {
     return <div className="error-note">Your roles don&apos;t give access to any report components.</div>;
@@ -246,7 +287,7 @@ export default function ReportBuilder({
           ) : (
             <>
               <p className="muted">Group rows by:</p>
-              <FieldPicker src={src} chosen={spec.group_by} max={4} addLabel="Add a grouping"
+              <FieldPicker src={src} chosen={spec.group_by} max={4} addLabel="Add a grouping" buckets
                 onChange={(group_by) => update({ group_by })} />
               <p className="muted">And calculate:</p>
               {(spec.measures.length ? spec.measures : [{ agg: "count", field: "" }]).map((m, i) => (
@@ -415,6 +456,8 @@ export default function ReportBuilder({
       {result && (
         <>
           <h2>Result</h2>
+          <ShowMe result={result} chosen={effective.chart ?? null} onChange={setChart} />
+          <ReportChart key={JSON.stringify(resolveChart(result, effective.chart))} result={result} chart={resolveChart(result, effective.chart)} sorted={effective.sort.length > 0} />
           <ReportTable result={result} />
         </>
       )}
